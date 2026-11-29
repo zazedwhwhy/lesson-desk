@@ -20,3 +20,30 @@
 ## 离线公式渲染
 
 MathJax 3.2.2（含 TeX 字体路径数据）使用 Apache-2.0，mhchemparser 使用 Apache-2.0。两者随应用打包，许可证位于 assets/licenses；不需要外部 CDN。
+
+## AI 班级错题本
+
+语文、英语、化学候选考点词表、少练题优先抽取、题干相似度及打印留白算法取自 [wrong-notebook](https://github.com/margrop/wrong-notebook/tree/f9be41327d4cdc55af856ca5197b2d1fbcd2f866/src/lib)。
+
+MIT License
+
+Copyright (c) 2025 wttwins
+Copyright (c) 2026 margrop
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -86,7 +86,15 @@ app.whenReady().then(async () => {
     if (!(await store.list()).length&&firstLaunch)
         await store.save(demoProject());
     handle('example',()=>store.save(demoProject()));
-    if(__NOTEBOOK_BETA__){const {registerNotebook}=await import('./notebook-handlers');registerNotebook(handle,app.getPath('userData'),store,()=>win);}
+    if(__NOTEBOOK_BETA__){const {registerNotebook}=await import('./notebook-handlers');registerNotebook(handle,app.getPath('userData'),store,()=>win);
+        const {ClassBookStore}=await import('./class-book-store');
+        const book=new ClassBookStore(app.getPath('userData'));
+        handle('class-book-read',()=>book.read());
+        handle('class-book-save',(raw:unknown)=>book.save(raw));
+        const {registerClassPreparation}=await import('./class-preparation');
+        registerClassPreparation(handle,store,credentials);
+        const {classWorksheet}=await import('./class-worksheet');
+        handle('class-worksheet',(sessionId,sheetId,format)=>classWorksheet(book,win,sessionId,sheetId,format));}
     handle('list', () => store.list());
     handle('delete-project',async(id:string)=>{
         if(running.has(id))throw Error('这份课件正在处理，请等待任务结束或取消后再删除');

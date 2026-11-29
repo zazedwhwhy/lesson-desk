@@ -1,0 +1,154 @@
+.class-history {
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 16px;
+}
+
+.class-history h3,
+.class-history h4 {
+  margin: 0 0 8px;
+}
+
+.class-history :is(p, details) {
+  margin-block: 8px;
+}
+
+.class-history form,
+.class-history fieldset,
+.class-history-list,
+.class-history-timeline {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.class-history-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block: 12px;
+}
+
+.class-history label {
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.class-history label :is(select, input, textarea) {
+  max-width: 100%;
+}
+
+.class-history label select {
+  max-width: min(360px, 100%);
+}
+
+.class-history label.class-history-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.class-history .class-history-number {
+  width: 104px;
+}
+
+.class-history .class-history-primary {
+  color: #fff;
+  background: #a64e36;
+  border-color: #a64e36;
+}
+
+.class-history .class-history-primary:disabled {
+  opacity: .5;
+}
+
+.class-history-list,
+.class-history-timeline {
+  list-style: none;
+}
+
+.class-history-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-block: 4px;
+}
+
+.class-history-list > li > span,
+.class-history-recent {
+  color: #5d5344;
+}
+
+.class-history-draft-row,
+.class-history-event,
+.class-history-topic {
+  padding-block: 12px;
+}
+
+.class-history-draft-row textarea {
+  min-height: 64px;
+}
+
+.class-history-manual {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+
+.class-history summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.class-history-metrics {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.class-history-recent,
+.class-history-recent > span {
+  display: block;
+  margin-block: 4px;
+}
+
+.class-history-question {
+  padding-inline-start: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.class-history-question mark {
+  color: inherit;
+  background: #ead5a0;
+}
+
+.class-history-image {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 8px;
+}
+
+.class-history-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.class-history-image-marker {
+  position: absolute;
+  border: 2px solid #a64e36;
+  background: #ead5a038;
+  pointer-events: none;
+}
+
+.class-history-feedback[role='alert'] {
+  color: #9c3322;
+}
