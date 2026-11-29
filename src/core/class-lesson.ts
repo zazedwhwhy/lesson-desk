@@ -1,7 +1,34 @@
-import type { ClassRow, PreparedVersion } from './class-book';
+import type { ClassRow, ClassSession, PreparedVersion } from './class-book';
 import { EvidenceValidationError, resolveEvidence } from './evidence';
+import { isCollected, scoreRates } from './class-scores';
 
 export type LessonSource = Pick<ClassRow, 'stem' | 'material' | 'images'>;
+export type ClassLessonFilter = 'all' | 'collected' | 'review';
+export type ClassLessonOrder = 'paper' | 'rate' | 'loss';
+
+export function classLessonResult(row: ClassRow, kind: PreparedVersion['kind']) {
+    const latest = row.versions.filter(version => version.kind === kind).at(-1);
+    const activeId = kind === 'lesson' ? row.lessonId : row.variantId;
+    if (!latest) return;
+    if (!latest.reviewed) return '待核对';
+    return activeId ? '已采用' : '可选';
+}
+
+export function classLessonRows(session: ClassSession, filter: ClassLessonFilter, order: ClassLessonOrder, query: string) {
+    const search = query.trim().toLocaleLowerCase();
+    const visible = session.rows.filter(row => {
+        if (filter === 'collected' && !(isCollected(row, session) || row.focus || row.practice || row.taught)) return false;
+        if (filter === 'review' && classLessonResult(row, 'lesson') !== '待核对' &&
+            classLessonResult(row, 'variant') !== '待核对') return false;
+        return !search || [row.number, row.topic, ...(row.tags ?? []), row.stem].some(text => text.toLocaleLowerCase().includes(search));
+    });
+    if (order === 'paper') return visible;
+    return visible.map(row => {
+        const rates = scoreRates(row.score, session);
+        const rate = (order === 'rate' ? rates.wrong : rates.loss) ?? -1;
+        return { row, rate };
+    }).sort((a, b) => b.rate - a.rate).map(item => item.row);
+}
 
 export function validLessonRegion(region: PreparedVersion['region']): region is NonNullable<PreparedVersion['region']> {
     return !!region && Object.values(region).every(value => Number.isFinite(value) && value >= 0 && value <= 1) &&
@@ -47,7 +74,28 @@ export function checkLessonEvidence(source: LessonSource, version: PreparedVersi
     if (block.text.indexOf(match.quote) !== block.text.lastIndexOf(match.quote)) {
         throw new EvidenceValidationError('同段多处出现该依据，请选择更完整的原句。');
     }
-    return { ...version, evidenceBlock: match.blockId, ...(version.evidenceKind === 'rule' ? { condition: match.quote } : { evidence: match.quote }) };
+    const phrases = version.evidencePhrases?.filter(phrase => match.quote.includes(phrase));
+    return { ...version, evidenceBlock: match.blockId, evidencePhrases: phrases?.length ? phrases : undefined,
+        ...(version.evidenceKind === 'rule' ? { condition: match.quote } : { evidence: match.quote }) };
+}
+
+export function reviewPreparedVersion(source: LessonSource, version: PreparedVersion, action: 'draft' | 'adopt' | 'question-only'): PreparedVersion {
+    if (!version.question.trim()) throw Error(version.kind === 'lesson' ? '请填写课堂追问。' : '请填写变式题面。');
+    if (action === 'question-only' && version.kind === 'lesson') {
+        return { ...version, reviewed: true, warning: version.warning || '本版仅采用课堂追问，依据待核对。' };
+    }
+    if (action === 'adopt' && version.kind === 'variant' && (!version.answer.trim() || !version.change.trim())) {
+        throw Error('请填写变式的参考答案及考点与条件变化。');
+    }
+    try {
+        const checked = checkLessonEvidence(source, version);
+        return { ...checked, reviewed: action === 'adopt', warning: undefined };
+    } catch (error) {
+        if (!(error instanceof EvidenceValidationError)) throw error;
+        const warning = error.message;
+        if (action !== 'draft') throw new EvidenceValidationError(warning);
+        return { ...version, reviewed: false, warning, region: validLessonRegion(version.region) ? version.region : undefined };
+    }
 }
 
 export function activeLesson(row: ClassRow) {
@@ -70,6 +118,7 @@ export function projectionQuestion(row: ClassRow, showEvidence: boolean) {
         evidence: showEvidence && lesson && !lesson.warning ? {
             kind: lesson.evidenceKind,
             text: lesson.evidence,
+            phrases: lesson.evidencePhrases,
             condition: lesson.condition,
             block: lesson.evidenceBlock,
             imageIndex: lesson.imageIndex,

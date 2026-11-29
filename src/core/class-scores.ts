@@ -24,6 +24,12 @@ export const classScoreSchema = z.object({
 });
 
 export type ClassScore = z.infer<typeof classScoreSchema>;
+/** A skipped count-based row must keep the denominator used when it was measured. */
+export function retainCountDenominator(score: ClassScore, previous?: number, next?: number): ClassScore {
+  if (previous === undefined || previous === next || score.participants !== undefined) return score;
+  if (score.wrongCount === undefined && score.notFullCount === undefined) return score;
+  return { ...score, participants: previous };
+}
 export type ScoreContext = { participants?: number; wrongBasis?: 'wrong' | 'not-full' };
 type CollectionSettings = ScoreContext & { wrongThreshold: number; lossThreshold: number | null };
 type ScoredRow = { score: ClassScore; decision: 'auto' | 'include' | 'exclude' };

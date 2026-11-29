@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { registerClassPreparation } from '../src/desktop/class-preparation';
 import { defaultSettings } from '../src/core/model';
-import { projectionQuestion, recordClassTaught } from '../src/core/class-lesson';
+import { classLessonRows, projectionQuestion, recordClassTaught, reviewPreparedVersion } from '../src/core/class-lesson';
 import type { ClassRow, PreparedVersion } from '../src/core/class-book';
 
 const source = {
@@ -74,7 +74,7 @@ it('does not manufacture a teaching version on credential rejection', async () =
 const adopted: PreparedVersion = {
   id: 'v1', createdAt: '2026-11-01T12:00:00Z', kind: 'lesson', reviewed: true,
   question: '一周的结果够下结论吗？', evidenceKind: 'quote', evidence: 'One week of results, however, is hardly enough.',
-  evidenceBlock: 'M2', answer: '', change: '',
+  evidenceBlock: 'M2', evidencePhrases: ['however', 'hardly enough'], answer: '', change: '',
 };
 const classRow: ClassRow = {
   ...source, id: 'q2', score: { wrongRate: 48 }, decision: 'auto', focus: true, practice: true,
@@ -86,7 +86,7 @@ it('projects only the archived question and adopted follow-up until the teacher 
     id: 'q2', number: '2', stem: source.stem, material: source.material, images: [],
     question: '一周的结果够下结论吗？', evidence: undefined,
   });
-  expect(projectionQuestion(classRow, true).evidence).toMatchObject({ block: 'M2', text: 'One week of results, however, is hardly enough.' });
+  expect(projectionQuestion(classRow, true).evidence).toMatchObject({ block: 'M2', text: 'One week of results, however, is hardly enough.', phrases: ['however', 'hardly enough'] });
   const pending = { ...classRow, versions: [{ ...adopted, warning: '图表模糊，待核对' }] };
   expect(projectionQuestion(pending, true)).toMatchObject({ question: '一周的结果够下结论吗？', evidence: undefined });
 });
@@ -97,4 +97,33 @@ it('records the version actually taught once, even when a different version is a
   expect(recordClassTaught(another, '2026-11-03T08:00:00Z')).toMatchObject({
     taught: true, taughtAt: '2026-11-02T08:00:00Z', taughtLessonId: 'v1', lessonId: 'v2',
   });
+});
+
+it('opens the full exam in source order and keeps a row pending until its latest results are handled independently', () => {
+  const variant: PreparedVersion = { ...adopted, id: 'v2', kind: 'variant', reviewed: false };
+  const first = { ...classRow, id: 'q1', number: '1', score: { wrongRate: 25 }, focus: false, practice: false, versions: [] };
+  const second = { ...classRow, score: { wrongRate: 48 }, versions: [adopted, variant] };
+  const fourth = { ...classRow, id: 'q4', number: '4', score: { maxScore: 10, averageScore: 6.8 }, versions: [] };
+  const session = { id: 's1', classId: 'c1', paperId: 'p1', title: '十月小测', date: '2026-10-12', term: '本学期', subject: 'english', wrongThreshold: 40, lossThreshold: 30, rows: [first, second, fourth] } as const;
+  const paper = { ...session, rows: [...session.rows] };
+  expect(classLessonRows(paper, 'all', 'paper', '').map(row => row.number)).toEqual(['1', '2', '4']);
+  expect(classLessonRows(paper, 'all', 'rate', '').map(row => row.number)).toEqual(['2', '1', '4']);
+  expect(classLessonRows(paper, 'all', 'loss', '').map(row => row.number)).toEqual(['4', '1', '2']);
+  expect(classLessonRows(paper, 'review', 'paper', '').map(row => row.number)).toEqual(['2']);
+  const done = { ...second, versions: [adopted, variant, { ...variant, id: 'v3', reviewed: true }], variantId: 'v3' };
+  expect(classLessonRows({ ...paper, rows: [first, done, fourth] }, 'review', 'paper', '')).toEqual([]);
+});
+
+it('keeps a changed variant as a draft when its citation needs relocating and blocks adoption until corrected', () => {
+  const variant: PreparedVersion = {
+    ...adopted, id: 'library', kind: 'variant',
+    material: 'The director calls it a success.\nA single weekend is too short.',
+    question: 'How does the author assess the library trial?\nA. It is too early.\nB. It is a success.',
+    answer: 'A', change: '更换为图书馆试点', evidence: 'One weekend is not enough.', evidenceBlock: 'M2',
+  };
+  const draft = reviewPreparedVersion(classRow, variant, 'draft');
+  expect(draft).toMatchObject({ reviewed: false, warning: expect.stringContaining('未能唯一定位') });
+  expect(() => reviewPreparedVersion(classRow, draft, 'adopt')).toThrow('未能唯一定位');
+  expect(reviewPreparedVersion(classRow, { ...draft, evidence: 'A single weekend is too short.' }, 'adopt'))
+    .toMatchObject({ reviewed: true, evidenceBlock: 'M2', warning: undefined });
 });

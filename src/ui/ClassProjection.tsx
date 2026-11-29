@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ClassRow, ClassSession, PreparedVersion } from '../core/class-book';
-import { lessonBlocks, projectionQuestion } from '../core/class-lesson';
+import { lessonBlocks, projectionQuestion, type LessonSource } from '../core/class-lesson';
 import { scoreIssues, scoreLabel, scoreRates } from '../core/class-scores';
 import { friendlyError } from '../core/errors';
 import { MathText } from './MathText';
 
+type ReadingEvidence = NonNullable<ReturnType<typeof projectionQuestion>['evidence']>;
+
 export function rateSummary(row: ClassRow, session: ClassSession) {
     if (scoreIssues(row.score, session).length) return ['成绩待核实'];
     const { wrong, notFull, loss } = scoreRates(row.score, session);
-    const display = (name: string, rate: number) => `${name} ${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(rate)}%`;
+    const display = (name: string, rate: number) => name + ' ' + new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(rate) + '%';
     return [
         ...(wrong === undefined ? [] : [display(scoreLabel(session), wrong)]),
         ...(notFull === undefined || session.wrongBasis === 'not-full' ? [] : [display('未满分率', notFull)]),
@@ -24,33 +26,76 @@ export function ClassFigure({ src, index, region, selected }: {
     src: string; index: number; region?: PreparedVersion['region']; selected?: boolean;
 }) {
     return <figure className="class-lesson-figure" data-evidence={selected ? 'true' : undefined}>
-        <img src={src} alt={`原题图 ${index + 1}`}/>
+        <img src={src} alt={'原题图 ' + (index + 1)}/>
         {region && <span aria-label="依据所在区域" role="img" className="class-lesson-region" style={{
-            left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%`,
+            left: region.x * 100 + '%', top: region.y * 100 + '%', width: region.width * 100 + '%', height: region.height * 100 + '%',
         }}/>}
     </figure>;
 }
 
-export function ClassProjection({ session, rows, className, close, saveTaught }: {
-    session: ClassSession; rows: ClassRow[]; className?: string; close: () => void; saveTaught: (id: string) => Promise<void>;
+function EvidenceQuote({ quote, phrases, subject }: { quote: string; phrases?: string[]; subject: ClassSession['subject'] }) {
+    const spans = [...new Set(phrases)].filter(Boolean).map(text => ({ text, at: quote.indexOf(text) }))
+        .filter(item => item.at >= 0).sort((a, b) => a.at - b.at || b.text.length - a.text.length);
+    const parts: ReactNode[] = [];
+    let cursor = 0;
+    for (const { text, at } of spans) {
+        if (at < cursor) continue;
+        parts.push(<ClassText key={'before-'+at} text={quote.slice(cursor, at)} subject={subject}/>,
+            <strong key={at}><ClassText text={text} subject={subject}/></strong>);
+        cursor = at + text.length;
+    }
+    return <mark>{parts}<ClassText text={quote.slice(cursor)} subject={subject}/></mark>;
+}
+
+export function ClassReadingBlocks({ source, subject, part, evidence, counterpart }: {
+    source: LessonSource; subject: ClassSession['subject']; part: 'M' | 'S'; evidence?: ReadingEvidence; counterpart?: string[];
+}) {
+    return lessonBlocks(source).filter(block => block.id.startsWith(part)).map(block => {
+        const quote = evidence?.block === block.id ? evidence.kind === 'rule' ? evidence.condition : evidence.text : undefined;
+        const at = quote ? block.text.indexOf(quote) : -1;
+        return <p key={block.id} className="class-lesson-source" data-evidence={at >= 0 || undefined}
+            data-changed={counterpart && !counterpart.includes(block.text) || undefined}>
+            {at >= 0 && quote
+                ? <><ClassText text={block.text.slice(0, at)} subject={subject}/><EvidenceQuote quote={quote} phrases={evidence?.phrases} subject={subject}/>
+                    <ClassText text={block.text.slice(at + quote.length)} subject={subject}/></>
+                : <ClassText text={block.text} subject={subject}/>}
+        </p>;
+    });
+}
+
+export function ClassReadingFigures({ images, indices, evidence }: { images: string[]; indices?: number[]; evidence?: ReadingEvidence }) {
+    return (indices ?? images.map((_, index) => index)).map(index => {
+        const selected = evidence?.kind === 'image' && evidence.imageIndex === index;
+        const src = images[index];
+        return src && <ClassFigure key={index} src={src} index={index} selected={selected} region={selected ? evidence.region : undefined}/>;
+    });
+}
+
+export function ClassProjection({ session, rows, initialId, className, close, saveTaught }: {
+    session: ClassSession; rows: ClassRow[]; initialId?: string; className?: string; close: () => void; saveTaught: (id: string) => Promise<void>;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
-    const [index, setIndex] = useState(0);
+    const [index, setIndex] = useState(() => Math.max(0, rows.findIndex(row => row.id === initialId)));
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
-    const row = rows[Math.min(index, rows.length - 1)];
+    const row = rows[index];
 
     useEffect(() => {
         const element = dialog.current;
         element?.showModal();
-        return () => element?.close();
+        return () => {
+            if (element && document.fullscreenElement === element) void document.exitFullscreen().catch(console.error);
+            element?.close();
+        };
     }, []);
+
     async function mark(next: boolean) {
+        if (!row || row.taught || saving) return;
         setError('');
         setSaving(true);
         try {
             await saveTaught(row.id);
-            if (next) setIndex(index + 1);
+            if (next && index < rows.length - 1) setIndex(index + 1);
         } catch (failure) { setError(friendlyError(failure)); }
         finally { setSaving(false); }
     }
@@ -61,10 +106,15 @@ export function ClassProjection({ session, rows, className, close, saveTaught }:
         setIndex(next);
     }
 
-    return <dialog className="class-lesson-dialog" ref={dialog} aria-label="班级课堂投影" onCancel={event => {
+    return <dialog className="class-lesson-dialog" ref={dialog} aria-label="班级课堂投屏" onCancel={event => {
         event.preventDefault();
+        event.stopPropagation();
         if (!saving) close();
     }} onKeyDown={event => {
+        if (event.key === 'Escape') {
+            event.stopPropagation();
+            return;
+        }
         if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) return;
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault();
@@ -72,7 +122,7 @@ export function ClassProjection({ session, rows, className, close, saveTaught }:
         }
     }}>
         {row && <ProjectedQuestion key={row.id} row={row} session={session} className={className}
-            tools={<><button type="button" disabled={saving} onClick={close}>结束投影</button>
+            tools={<><button type="button" disabled={saving} onClick={close}>结束投屏</button>
                 <label><span>跳转重点题</span><select value={index} onChange={event => navigate(Number(event.target.value))} disabled={saving}>
                     {rows.map((item, at) => <option key={item.id} value={at}>第 {item.number} 题</option>)}
                 </select></label>
@@ -80,7 +130,7 @@ export function ClassProjection({ session, rows, className, close, saveTaught }:
                     const operation = document.fullscreenElement ? document.exitFullscreen() : dialog.current?.requestFullscreen();
                     void operation?.catch(failure => setError(friendlyError(failure)));
                 }}>切换全屏</button></>}/>}
-        {error && <p className="error-text" role="alert">{error}</p>}
+        {error && <p className="error-text class-lesson-projection-error" role="alert">{error}</p>}
         <footer className="class-lesson-bar class-lesson-projection-footer">
             <button type="button" disabled={!index || saving} onClick={() => navigate(index - 1)}>上一题</button>
             <button type="button" disabled={index >= rows.length - 1 || saving} onClick={() => navigate(index + 1)}>下一题</button>
@@ -99,23 +149,12 @@ function ProjectedQuestion({ row, session, className, tools }: {
     const content = useRef<HTMLDivElement>(null);
     const slide = projectionQuestion(row, reveal);
     const canReveal = !!projectionQuestion(row, true).evidence;
-    const evidence = slide.evidence;
-    const blocks = lessonBlocks(slide);
-    const material = blocks.filter(block => block.id.startsWith('M'));
-    const stem = blocks.filter(block => block.id.startsWith('S'));
-    const rates = data ? rateSummary(row, session) : [];
+    const hasMaterial = !!(slide.material.trim() || slide.images.length);
+    const rates = rateSummary(row, session);
+    const cohortText = [className, session.title, ...(rates.length > 0 ? ['本题' + rates.join(' · ')] : ['未统计'])].filter(Boolean).join(' · ');
     useEffect(() => {
         if (reveal) content.current?.querySelector('[data-evidence="true"]')?.scrollIntoView({ block: 'nearest' });
     }, [reveal]);
-
-    function blockText(block: typeof blocks[number]) {
-        const quote = evidence?.block === block.id ? evidence.kind === 'rule' ? evidence.condition : evidence.text : undefined;
-        const at = quote ? block.text.indexOf(quote) : -1;
-        return <p key={block.id} data-evidence={at >= 0 ? 'true' : undefined}>{at >= 0 && quote
-            ? <><ClassText text={block.text.slice(0, at)} subject={session.subject}/><mark><ClassText text={quote} subject={session.subject}/></mark>
-                <ClassText text={block.text.slice(at + quote.length)} subject={session.subject}/></>
-            : <ClassText text={block.text} subject={session.subject}/>}</p>;
-    }
 
     return <>
         <header className="class-lesson-bar class-lesson-projection-header">
@@ -123,25 +162,21 @@ function ProjectedQuestion({ row, session, className, tools }: {
             {canReveal && <button type="button" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>{reveal ? '隐藏依据' : '显示依据'}</button>}
             <button type="button" aria-pressed={data} onClick={() => setData(!data)}>{data ? '隐藏本班数据' : '展示本班数据'}</button>
         </header>
-        {data && <aside className="class-lesson-data">
-            {[className, session.title, session.date, `第 ${row.number} 题`, rates.join(' · ') || '未统计'].filter(Boolean).join(' · ')}
-        </aside>}
-        <div ref={content} className="class-lesson-slide" data-material={material.length || slide.images.length ? 'true' : undefined}>
-            {(material.length > 0 || slide.images.length > 0) && <section aria-label="共用材料与原题图" className="class-lesson-slide-material">
-                {material.map(blockText)}
-                {slide.images.map((src, index) => <ClassFigure key={index} src={src} index={index}
-                    selected={evidence?.kind === 'image' && evidence.imageIndex === index}
-                    region={evidence?.kind === 'image' && evidence.imageIndex === index ? evidence.region : undefined}/>)}
-            </section>}
-            <section aria-label="原题与追问" className="class-lesson-slide-question">
-                <h2>第 {slide.number} 题</h2>
-                {stem.map(blockText)}
+        <div ref={content} className="class-lesson-slide class-lesson-spread" data-material={hasMaterial || undefined} data-spread={hasMaterial || undefined}>
+            {hasMaterial && <article aria-label="共用材料与原题图" className="class-lesson-page class-lesson-slide-material" tabIndex={0}>
+                <ClassReadingBlocks source={slide} subject={session.subject} part="M" evidence={slide.evidence}/>
+                <ClassReadingFigures images={slide.images} evidence={slide.evidence}/>
+            </article>}
+            <article aria-label="原题与追问" className="class-lesson-page class-lesson-slide-question" tabIndex={0}>
+                <h2 className="class-lesson-page-title">第 {slide.number} 题</h2>
+                {data && <p className="class-lesson-data">{cohortText}</p>}
+                <ClassReadingBlocks source={slide} subject={session.subject} part="S" evidence={slide.evidence}/>
                 {slide.question && <div className="class-lesson-ask"><span>追问</span><p><ClassText text={slide.question} subject={session.subject}/></p></div>}
-                {evidence && evidence.kind !== 'quote' && <div className="class-lesson-ask" aria-live="polite">
-                    <span>{evidence.kind === 'rule' ? '用到的规律' : '图表依据'}</span>
-                    <p><ClassText text={evidence.text} subject={session.subject}/></p>
+                {slide.evidence && slide.evidence.kind !== 'quote' && <div className="class-lesson-ask" aria-live="polite">
+                    <span>{slide.evidence.kind === 'rule' ? '用到的规律' : '图表依据'}</span>
+                    <p><ClassText text={slide.evidence.text} subject={session.subject}/></p>
                 </div>}
-            </section>
+            </article>
         </div>
     </>;
 }

@@ -1,8 +1,12 @@
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {strFromU8, unzipSync} from 'fflate';
 import {expect, it, vi} from 'vitest';
 import {newClassSession, type PreparedVersion} from '../src/core/class-book';
 import {demoProject} from '../src/core/demo';
 import {studentWorksheetEntries} from '../src/core/class-worksheet';
-import {classWorksheetHtml} from '../src/desktop/notebook-output';
+import {classWorksheetDeck, classWorksheetHtml, exportClassWorksheetPpt} from '../src/desktop/notebook-output';
 import {classQuestionSnapshot, questionFigures} from '../src/core/class-history';
 import {notebookDeck} from '../src/core/notebook';
 import {pickLeastPracticed} from '../src/core/class-question-pick';
@@ -28,12 +32,15 @@ function fixture() {
 it('keeps the printed version and its required diagram after another variant is adopted',()=>{
     const {session,row,version}=fixture();
     const items=[{rowId:row.id,versionId:version.id,topic:'物质守恒'}];
-    const entries=studentWorksheetEntries(session,items);
+    const entries=studentWorksheetEntries(session,items,3);
     expect(entries[0].studentText).toBe(version.question);
     expect(entries[0].images).toEqual([row.images[1]]);
     expect(questionFigures(classQuestionSnapshot(row,session.id,version))).toEqual([{index:1,src:row.images[1]}]);
-    const ppt=notebookDeck(entries,{ids:entries.map(e=>e.id),audience:'student',modules:['material','question']});
+    const ppt=classWorksheetDeck(entries);
     const html=classWorksheetHtml(entries);
+    expect(html).toContain('<h1>复测题单 03</h1>');
+    expect(ppt.every(slide => slide.section === '复测题单 03')).toBe(true);
+    expect(ppt.flatMap(slide => slide.blocks).filter(block => block.label === '作答区')).toHaveLength(1);
     expect(html).toContain('&lt;已核对的条件&gt;');
     for (const surface of [JSON.stringify(ppt),html]) {
         for(const privateText of [session.title,row.typical,version.answer,'后来重出的题面']) expect(surface).not.toContain(privateText);
@@ -54,6 +61,27 @@ it('provides just one answer area for a long multi-part question spanning severa
     expect(html.match(/作答区/g)).toHaveLength(1);
     expect(html).toContain('min-height:560px');
     expect(html.indexOf('（5）')).toBeLessThan(html.indexOf('作答区'));
+});
+
+it('writes the same identifier and original question number to the editable PowerPoint', async () => {
+    const { session, row, version } = fixture();
+    version.questionImageIndices = [];
+    const entries = studentWorksheetEntries(session, [{rowId:row.id,versionId:version.id,topic:'物质守恒'}], 3);
+    const directory = await mkdtemp(path.join(tmpdir(), 'lesson-worksheet-'));
+    const file = path.join(directory, '复测题单 03.pptx');
+    try {
+        await exportClassWorksheetPpt(entries, file);
+        const slides = Object.entries(unzipSync(new Uint8Array(await readFile(file))))
+            .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+            .map(([, bytes]) => strFromU8(bytes)).join('');
+        expect(slides).toContain('<a:t>复测题单 03</a:t>');
+        expect(slides).toContain('<a:t>第 ' + row.number + ' 题</a:t>');
+        expect(slides).toContain('作答区');
+        expect(slides).not.toContain('教师答案');
+        expect(slides).not.toContain(session.title);
+    } finally {
+        await rm(directory, {recursive:true, force:true});
+    }
 });
 
 it('prioritizes less-practiced questions while normalizing typography for duplicate hints',()=>{

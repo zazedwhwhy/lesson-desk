@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import type {Project} from '../core/model';
 import {entrySchema,type NotebookSourceRef} from '../core/notebook';
 import {notebookSources} from '../core/notebook-source';
@@ -9,6 +9,7 @@ import {invoke} from './api';
 import './notebook.css';
 import {notebookSelectionRef,notebookSelectionText} from './notebook-selection';
 export function Notebook({project:p,screen='teach'}:{project:Project|null;screen?:string}){
+ const notebookMenu=useRef<HTMLDetailsElement>(null);
  const [classOpen,setClassOpen]=useState(false);
  const [open,setOpen]=useState(false),[items,setItems]=useState<NotebookEntry[]>([]),[qid,setQid]=useState(''),[selection,setSelection]=useState({text:'',context:'',sourceRef:undefined as NotebookSourceRef|undefined}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[last,setLast]=useState('');
  useEffect(()=>{setSelection({text:'',context:'',sourceRef:undefined as NotebookSourceRef|undefined});setQid('');setMessage('');setLast('');},[p?.id,screen]);
@@ -18,6 +19,10 @@ export function Notebook({project:p,screen='teach'}:{project:Project|null;screen
  async function collect(kind:'question'|'excerpt'){if(!p)return;const q=questions.find(q=>q.id===qid);if(kind==='question'&&!q)return;const entry=entrySchema.parse({id:crypto.randomUUID(),createdAt:new Date().toISOString(),projectId:p.id,projectTitle:p.title,subject:p.subject,kind,title:kind==='question'?q!.title:selection.text.slice(0,40),text:kind==='question'?q!.text:selection.text,context:kind==='question'?q!.context:selection.context,...(kind==='question'?{sourceId:q!.id,studentText:q!.studentText,material:q!.material,answer:q!.answer,images:q!.images,reviewed:q!.reviewed}:{sourceRef:selection.sourceRef})});await invoke('notebook-add',entry);setLast(entry.id);setMessage('已保存到错题本');if(open)setItems(await invoke('notebook-list',true));}
  useEffect(()=>{if(qid&&!questions.some(q=>q.id===qid))setQid('');},[p,qid]);
  return <aside className="notebook-tools" aria-label="错题本">
- <details className="notebook-menu"><summary>错题本</summary>
- <div className="notebook-bar" style={open?{display:"none"}:undefined}><button onClick={()=>setClassOpen(true)}>{p?'录入班级成绩':'班级错题本'}</button>{p&&<><select aria-label="选择要收录的题目" value={qid} onChange={e=>setQid(e.target.value)}><option value="">选择题目</option>{questions.map(q=><option key={q.id} value={q.id}>{q.title}</option>)}</select><button disabled={busy||!qid} onClick={()=>void run(()=>collect('question'))}>收录整题</button><button title={selection.text||'先用鼠标选中讲解正文中的文字'} disabled={busy||!selection.text} onClick={()=>void run(()=>collect('excerpt'))}>收录选中文字{selection.text?'（'+selection.text.length+'字）':''}</button></>}<button disabled={busy} onClick={()=>void run(async()=>{setItems(await invoke('notebook-list',true));setOpen(!open);})}>{open?'收起错题本':'管理错题本'}</button>{last&&<button disabled={busy} onClick={()=>void run(async()=>{await invoke('notebook-remove',last);setLast('');setMessage('已撤销本次收录');if(open)setItems(await invoke('notebook-list',true));})}>撤销本次收录</button>}</div>{message&&!open&&<p role="status">{message}</p>}</details>{classOpen&&<ClassNotebook project={p} onClose={()=>setClassOpen(false)}/>} {open&&<NotebookManager items={items} onItems={setItems} onClose={()=>setOpen(false)}/>}</aside>;
+ <details ref={notebookMenu} className="notebook-menu"><summary>错题本</summary>
+ <div className="notebook-bar" style={open?{display:"none"}:undefined}><button onClick={()=>{
+   const menu=notebookMenu.current;
+   if(menu){menu.open=false;menu.querySelector('summary')?.focus({preventScroll:true});}
+   setClassOpen(true);
+ }}>{p?'录入班级成绩':'班级错题本'}</button>{p&&<><select aria-label="选择要收录的题目" value={qid} onChange={e=>setQid(e.target.value)}><option value="">选择题目</option>{questions.map(q=><option key={q.id} value={q.id}>{q.title}</option>)}</select><button disabled={busy||!qid} onClick={()=>void run(()=>collect('question'))}>收录整题</button><button title={selection.text||'先用鼠标选中讲解正文中的文字'} disabled={busy||!selection.text} onClick={()=>void run(()=>collect('excerpt'))}>收录选中文字{selection.text?'（'+selection.text.length+'字）':''}</button></>}<button disabled={busy} onClick={()=>void run(async()=>{setItems(await invoke('notebook-list',true));setOpen(!open);})}>{open?'收起错题本':'管理错题本'}</button>{last&&<button disabled={busy} onClick={()=>void run(async()=>{await invoke('notebook-remove',last);setLast('');setMessage('已撤销本次收录');if(open)setItems(await invoke('notebook-list',true));})}>撤销本次收录</button>}</div>{message&&!open&&<p role="status">{message}</p>}</details>{classOpen&&<ClassNotebook project={p} onClose={()=>setClassOpen(false)}/>} {open&&<NotebookManager items={items} onItems={setItems} onClose={()=>setOpen(false)}/>}</aside>;
 }

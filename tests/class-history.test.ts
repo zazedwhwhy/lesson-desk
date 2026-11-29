@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { classQuestionSnapshot, classTermHistory, classTopicTaughtBeforeRetest, completeRetestSchedules, createClassRetest } from '../src/core/class-history';
 import type { ClassBook, ClassRow, ClassSession, PreparedVersion } from '../src/core/class-book';
-import { ClassHistory } from '../src/ui/ClassHistory';
+import { ClassRetest } from '../src/ui/ClassRetest';
 
 const october = {
   id: 'october', classId: 'third', paperId: 'oct-paper', title: '十月阅读与写作小测',
@@ -61,7 +61,7 @@ describe('班级复测', () => {
           evidence: '控制变量法', evidenceKind: 'rule', evidenceBlock: 'S2', condition: '初始温度相同' },
       })) });
     const book = { ...classBook([october]), retests: [record] };
-    const markup = renderToStaticMarkup(createElement(ClassHistory, { session: october, book, mode: 'retest', onSave: async () => {} }));
+    const markup = renderToStaticMarkup(createElement(ClassRetest, { session: october, book, onSave: async () => {} }));
     expect(markup).toContain('21.1%（8/38）');
     expect(markup).toContain('36.8%（14/38）');
     expect(markup).toMatch(/第二段：<\/span><mark><span class="math-text">初始温度相同<\/span><\/mark>/u);
@@ -122,6 +122,10 @@ describe('学期回看', () => {
     expect(history.latestRetest[0].metrics[0]).toMatchObject({ count: 8, participants: 38 });
     expect(history.latestRetest[0].metrics[0].rate).toBeCloseTo(21.0526, 4);
     expect(history.timeline.map(item => item.date)).toEqual(['2026-10-12', '2026-10-12', '2026-10-19', '2026-11-16', '2026-12-10']);
+    expect(history.records.map(group => [group.main.question.number, group.subquestions.map(item => item.question.number)])).toEqual([
+      ['2', ['2（1）']], ['2', []], ['7', []], ['5', []],
+    ]);
+    expect(history.highPaperRecords.map(item => [item.paperId, item.metrics[0].rate])).toEqual([['oct-paper', 48], ['nov-paper', 45]]);
     const [stricter] = classTermHistory(book, scope, { wrongThreshold: 50, lossThreshold: null });
     expect(stricter.highPapers).toBe(1);
     expect(stricter.latestExam[0].metrics[0].rate).toBe(18);

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Project } from './model';
 import { notebookSources } from './notebook-source';
 import { classScoreSchema } from './class-scores';
-import { classRetestSchema } from './class-history';
+import { classRetestSchema, questionSnapshotSchema } from './class-history';
 
 const subjectSchema = z.enum(['english', 'chinese', 'chemistry']);
 const regionSchema = z.object({
@@ -12,6 +12,7 @@ const regionSchema = z.object({
 export const preparedVersionSchema = z.object({
     id: z.string().min(1), createdAt: z.string().min(1), kind: z.enum(['lesson', 'variant']),
     question: z.string(), evidence: z.string(), answer: z.string(), change: z.string(),
+    evidencePhrases: z.array(z.string().min(1)).optional(),
     evidenceKind: z.enum(['quote', 'rule', 'image']), imageIndex: z.number().int().nonnegative().optional(),
     region: regionSchema.optional(), questionImageIndices:z.array(z.number().int().nonnegative()).optional(), reviewed: z.boolean(), material:z.string().optional(), evidenceBlock:z.string().optional(), warning:z.string().optional(), condition:z.string().optional(),
 });
@@ -28,7 +29,11 @@ export const classRowSchema = z.object({
 export type ClassRow = z.infer<typeof classRowSchema>;
 export const worksheetSchema = z.object({
     id: z.string().min(1), createdAt: z.iso.datetime(),
-    items: z.array(z.object({rowId:z.string().min(1), versionId:z.string(), topic:z.string()})).min(1),
+    shortNumber: z.number().int().positive().optional(),
+    items: z.array(z.object({
+        rowId: z.string().min(1), versionId: z.string(), topic: z.string(),
+        question: questionSnapshotSchema.optional(),
+    })).min(1),
 });
 export type ClassWorksheetRecord = z.infer<typeof worksheetSchema>;
 export const classSessionSchema = z.object({

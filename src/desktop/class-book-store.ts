@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { classBookSchema, emptyClassBook, type ClassBook, type ClassRow } from '../core/class-book';
+import { classBookSchema, emptyClassBook, worksheetSchema, type ClassBook, type ClassRow } from '../core/class-book';
+import { nextClassWorksheetNumber, resolveWorksheetQuestion } from '../core/class-worksheet';
 
 function unique(ids:string[], label:string) {
     if (new Set(ids).size !== ids.length) throw Error(label + '重复，请重新载入。');
@@ -11,11 +12,34 @@ function snapshot(row:ClassRow) {
     return [row.sourceId, row.number, row.stem, row.material, row.answer, row.images];
 }
 
+function completeWorksheetRecords(book: ClassBook) {
+    let nextNumber = nextClassWorksheetNumber(book);
+    const legacy = book.sessions.flatMap(session => (session.worksheets ?? [])
+        .filter(sheet => sheet.shortNumber === undefined)
+        .map(sheet => ({ session, sheet })))
+        .sort((a, b) => a.sheet.createdAt.localeCompare(b.sheet.createdAt)
+            || a.session.id.localeCompare(b.session.id) || a.sheet.id.localeCompare(b.sheet.id));
+    const numbers = new Map(legacy.map(({ sheet }) => [sheet, nextNumber++]));
+    for (const session of book.sessions) {
+        if (!session.worksheets) continue;
+        session.worksheets = session.worksheets.map(sheet => {
+            if (sheet.shortNumber !== undefined && sheet.items.every(item => item.question)) return sheet;
+            return worksheetSchema.parse({
+                ...sheet,
+                shortNumber: sheet.shortNumber ?? numbers.get(sheet),
+                items: sheet.items.map(item => ({ ...item, question: item.question ?? resolveWorksheetQuestion(session, item) })),
+            });
+        });
+    }
+    return book;
+}
+
 function validateChanges(old:ClassBook, next:ClassBook) {
     unique(next.classes.map(c=>c.id),'班级编号');
     unique(next.classes.map(c=>JSON.stringify([c.cohort,c.name])),'同届教学班');
     unique(next.sessions.map(s=>s.id),'场次编号');
     unique(next.retests.map(r=>r.id),'复测编号');
+    unique(next.sessions.flatMap(s => (s.worksheets ?? []).map(sheet => String(sheet.shortNumber))), '复测题单短编号');
     const sessions = new Map(next.sessions.map(s=>[s.id,s]));
     for (const c of old.classes) {
         if (!next.classes.some(n=>n.id===c.id)) throw Error('已有教学班不能移除。');
@@ -24,12 +48,16 @@ function validateChanges(old:ClassBook, next:ClassBook) {
         if (!next.classes.some(c=>c.id===s.classId)) throw Error('找不到场次所属教学班。');
         unique(s.rows.map(r=>r.id),'场次题目标识');
         unique((s.worksheets ?? []).map(sheet=>sheet.id),'复测题单编号');
+        const oldSheets = new Set(old.sessions.find(previous => previous.id === s.id)?.worksheets?.map(sheet => sheet.id));
         for (const sheet of s.worksheets ?? []) {
             unique(sheet.items.map(item=>item.rowId),'复测题单中的题目');
             for (const item of sheet.items) {
                 const row=s.rows.find(r=>r.id===item.rowId);
                 if (!row || (item.versionId && !row.versions.some(v=>v.id===item.versionId && v.kind==='variant' && v.reviewed))) {
                     throw Error('题单引用的题目或已核对变式不存在。');
+                }
+                if (!oldSheets.has(sheet.id) && JSON.stringify(item.question) !== JSON.stringify(resolveWorksheetQuestion(s, item))) {
+                    throw Error('复测题单的题面与所选版本不一致，请重新核对。');
                 }
             }
         }
@@ -73,6 +101,13 @@ function validateChanges(old:ClassBook, next:ClassBook) {
         const s = sessions.get(r.sessionId);
         if (!s || s.classId!==r.classId || s.subject!==r.subject || r.date<s.date
             || r.results.some(result=>!s.rows.some(row=>row.id===result.rowId))) throw Error('复测与来源班级、日期或题目不符。');
+        if (r.worksheetId) {
+            const sheet = s.worksheets?.find(item => item.id === r.worksheetId);
+            const seen = new Set(r.results.map(result => result.rowId));
+            if (!sheet || seen.size !== r.results.length || seen.size !== sheet.items.length || sheet.items.some(item => !seen.has(item.rowId))) {
+                throw Error('实测成绩与所选复测题单不符。');
+            }
+        }
     }
     const retests = new Map(next.retests.map(r=>[r.id,r]));
     for (const before of old.retests) {
@@ -96,7 +131,7 @@ export class ClassBookStore {
     private current(db:DatabaseSync):ClassBook {
         const result=db.prepare('SELECT payload FROM class_book WHERE id=1').get();
         if (!result || typeof result.payload!=='string') throw Error('班级错题库缺少记录，请检查数据文件。');
-        return classBookSchema.parse(JSON.parse(result.payload));
+        return completeWorksheetRecords(classBookSchema.parse(JSON.parse(result.payload)));
     }
 
     async read():Promise<ClassBook> {
@@ -107,7 +142,7 @@ export class ClassBookStore {
     }
 
     async save(raw:unknown):Promise<ClassBook> {
-        const next=classBookSchema.parse(raw);
+        const next=completeWorksheetRecords(classBookSchema.parse(raw));
         await fs.mkdir(this.root,{recursive:true});
         const db=new DatabaseSync(this.file);
         try {

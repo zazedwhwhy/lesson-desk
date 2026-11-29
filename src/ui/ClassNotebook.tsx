@@ -7,6 +7,7 @@ import { ClassSessionForm } from './ClassSessionForm';
 import { ClassScores } from './ClassScores';
 import { ClassLesson } from './ClassLesson';
 import { ClassHistory } from './ClassHistory';
+import { ClassRetest } from './ClassRetest';
 import { invoke } from './api';
 import './class-notebook.css';
 
@@ -36,6 +37,9 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
     const [active,setActive]=useState('');
     const [page,setPage]=useState<Page>(project?'scores':'term');
     const [setup,setSetup]=useState(false);
+    const [loadCount,setLoadCount]=useState(0);
+    const [reading,setReading]=useState(false);
+    const [notice,setNotice]=useState('');
     const [error,setError]=useState('');
     const [className,setClassName]=useState('');
     const [rename,setRename]=useState(false);
@@ -43,7 +47,6 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
     const [checked,setChecked]=useState<string[]>([]);
     const resolveChoices=useRef<((ids:string[]|null)=>void)|null>(null);
     const writing=useRef(false);
-    const changed=useRef(false);
     useEffect(()=>{
         const el=dialog.current;
         if(!el) return;
@@ -54,11 +57,12 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
     async function load() {
         try {
             const fresh=classBookSchema.parse(await invoke('class-book-read'));
-            current.current=fresh;setBook(fresh);setError('');changed.current=false;
+            current.current=fresh;setBook(fresh);setError('');
             const id=localStorage.getItem(navKey(project?.id));
             const candidates=project?fresh.sessions.filter(s=>s.paperId===project.id):fresh.sessions;
             const found=candidates.find(s=>s.id===id)??candidates.at(-1);
             setActive(found?.id??'');setSetup(!found && !!project);
+            setReading(false);setNotice('');setLoadCount(n=>n+1);
         } catch(e) {setError(e instanceof Error?e.message:String(e));}
     }
     useEffect(()=>{void load();},[project?.id]);
@@ -66,11 +70,11 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
         if(writing.current || dialog.current?.querySelector('[data-class-busy="true"]')) {
             setError('正在准备或保存本班内容，请稍候。');return false;
         }
-        if((changed.current || dialog.current?.querySelector('[data-class-dirty="true"]')) && !window.confirm('尚有未保存的编辑，确定离开？')) return false;
-        changed.current=false;setError('');return true;
+        if(dialog.current?.querySelector('[data-class-dirty="true"]') && !window.confirm('尚有未保存的编辑，确定离开？')) return false;
+        setError('');return true;
     }
     function select(id:string) {
-        setActive(id);setSetup(false);setRename(false);changed.current=false;
+        setActive(id);setSetup(false);setRename(false);setReading(false);setNotice('');
         localStorage.setItem(navKey(project?.id),id);
     }
     async function save(next:ClassBook) {
@@ -79,7 +83,7 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
         writing.current=true;
         try {
             const result=classBookSchema.parse(await invoke('class-book-save',next));
-            current.current=result;setBook(result);setError('');changed.current=false;
+            current.current=result;setBook(result);setError('');
             return result;
         } catch(e) {setError(e instanceof Error?e.message:String(e));throw e;}
         finally {writing.current=false;}
@@ -130,11 +134,21 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
     const teachingClass=book?.classes.find(c=>c.id===session?.classId);
     const candidates=book?.sessions.filter(s=>!project||s.paperId===project.id)??[];
     const close=()=>{if(!choices.length && canLeave()) onClose();};
-    return <dialog ref={dialog} className="class-notebook" aria-label="AI 班级错题本" onCancel={e=>{e.preventDefault();close();}}>
-        <header className="class-header"><h2>班级错题本</h2><button onClick={close}>关闭班级错题本</button></header>
+    return <dialog ref={dialog} className={`class-notebook${reading ? ' class-notebook-reading' : ''}`} aria-label="AI 班级错题本" onCancel={event=>{
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        const back = Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>('[data-class-back]') ?? []).find(button => button.checkVisibility());
+        if (choices.length) return;
+        if (back) back.click();
+        else close();
+    }}>
+        {!reading && <header className="class-header">
+            <button className="class-back" onClick={close}>{project ? '返回试卷' : '返回首页'}</button>
+            <h2>{session && !setup && page !== 'term' ? `${teachingClass?.name} · ${session.title}` : '班级错题本'}</h2>
+        </header>}
         {error && <div role="alert" className="class-error">{error} <button onClick={()=>{if(canLeave())void load();}}>重新载入</button></div>}
         {book && <>
-            <div className="class-scope">
+            <div className="class-scope" hidden={reading || (page === 'term' && !setup)}>
                 {candidates.length>0 && <label>当前班级与场次<select value={setup?'':active} onChange={e=>{if(canLeave())select(e.target.value);}}>
                     {setup && <option value="" disabled>选择场次</option>}
                     {candidates.map(s=><option key={s.id} value={s.id}>{book.classes.find(c=>c.id===s.classId)?.name} · {s.title} · {s.date} · {s.term}</option>)}
@@ -142,7 +156,7 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
                 {project && !setup && <button onClick={()=>{if(canLeave())setSetup(true);}}>新建班级或场次</button>}
                 {session && !setup && <button onClick={()=>{setRename(!rename);setClassName(teachingClass?.name??'');}}>班级名称</button>}
             </div>
-            {rename && !setup && teachingClass && <form className="class-fields" onSubmit={async e=>{e.preventDefault();try{
+            {rename && !reading && !setup && teachingClass && <form className="class-fields" onSubmit={async e=>{e.preventDefault();try{
                 await save({...book,classes:book.classes.map(c=>c.id===teachingClass.id?{...c,name:className.trim()}:c)});setRename(false);
             }catch{ /* save displays the error */ }}}>
                 <label>{teachingClass.cohort} · 班级名称<input required value={className} onChange={e=>setClassName(e.target.value)}/></label>
@@ -150,14 +164,14 @@ export function ClassNotebook({project,onClose}:{project:Project|null;onClose:()
             {setup && project ? <ClassSessionForm book={book} project={project} initialClass={teachingClass} onSave={async(next,id)=>{
                 if(next!==current.current) await save(next);select(id);setPage('scores');
             }}/> : session ? <>
-                <nav className="class-tabs" aria-label="班级错题本栏目">{sections.map(([id,label])=><button key={id} aria-current={page===id?'page':undefined}
-                    onClick={()=>{if(id!==page&&canLeave())setPage(id);}}>{label}</button>)}</nav>
-                <div className="class-content" key={session.id+page} onChangeCapture={e=>{
-                    const target=e.target;
-                    if(page==='lesson' && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement && !['date','checkbox','radio','search'].includes(target.type))) changed.current=true;
-                }}>
-                    {page==='scores'?<ClassScores session={session} onSave={saveSession}/>:page==='lesson'?<ClassLesson book={book} session={session} onSave={async next=>{await saveSession(next);}}/>:
-                        <ClassHistory book={book} session={session} mode={page} onSave={async next=>{await save(next);}}/>}
+                <nav hidden={reading} className="class-tabs" aria-label="班级错题本栏目">{sections.map(([id,label])=><button key={id} aria-current={page===id?'page':undefined}
+                    onClick={()=>{if(id!==page&&canLeave()){setPage(id);setNotice('');}}}>{label}</button>)}</nav>
+                {notice && !reading && <p className="class-notice" role="status">{notice}</p>}
+                <div className="class-content" key={session.id+page+loadCount}>
+                    {page==='scores' && <ClassScores session={session} onSave={saveSession} onComplete={message=>{setNotice(message);setPage('lesson');}}/>}
+                    {page==='lesson' && <ClassLesson book={book} session={session} onReadingChange={setReading} onSave={async next=>{await saveSession(next);}}/>}
+                    {page==='retest' && <ClassRetest book={book} session={session} onSave={async next=>{await save(next);}}/>}
+                    {page==='term' && <ClassHistory book={book} session={session} onReadingChange={setReading} onSave={async next=>{await save(next);}}/>}
                 </div>
                 {page==='scores' && corrections.length>0 && <details><summary>本场成绩与考点修正记录（{corrections.length}）</summary>
                     <ul>{corrections.map((c,i)=><li key={i}>{new Date(c.date).toLocaleString()} · 第 {session.rows.find(row=>row.id===c.rowId)?.number} 题 · {correctionText(c.field,c.before)} → {correctionText(c.field,c.after)}</li>)}</ul>

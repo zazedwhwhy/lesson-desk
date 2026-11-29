@@ -1,0 +1,323 @@
+.class-retest {
+    min-width: 0;
+    padding-block: 8px 24px;
+}
+
+.class-retest h3,
+.class-retest h4,
+.class-retest h5 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.class-retest-toolbar,
+.class-retest-actions,
+.class-retest-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+.class-retest-toolbar {
+    margin-bottom: 16px;
+}
+
+.class-retest-toolbar > .class-retest-actions {
+    margin-inline-start: auto;
+}
+
+.class-retest button {
+    padding: 8px 12px;
+}
+
+.class-retest button.class-retest-primary {
+    color: #fff;
+    background: #a64e36;
+    border-color: #a64e36;
+}
+
+.class-retest button.class-retest-primary:disabled {
+    opacity: .5;
+}
+
+.class-retest-fields {
+    align-items: end;
+    margin-block: 12px;
+}
+
+.class-retest label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 14px;
+}
+
+.class-retest .class-retest-check {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.class-retest label select {
+    max-width: min(520px, 100%);
+}
+
+.class-retest small,
+.class-retest-toolbar > span,
+.class-retest-question-list > li > span {
+    color: #5d5344;
+}
+
+.class-retest-saved-list,
+.class-retest-question-list,
+.class-worksheet-directory ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.class-retest-saved-list {
+    margin-bottom: 24px;
+}
+
+.class-retest-saved-list > li,
+.class-retest-question-list > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 8px 12px;
+}
+
+.class-retest-saved-list > li {
+    justify-content: space-between;
+    border-bottom: 1px solid #ded8cb;
+}
+
+.class-retest-saved-list > li:focus {
+    background: #f5eadf;
+    outline: 1px solid #a64e36;
+    outline-offset: -1px;
+    border-radius: 8px;
+}
+
+.class-retest-saved-list small {
+    margin-inline-start: 12px;
+}
+
+.class-retest-question-list {
+    margin-block: 16px;
+}
+
+.class-retest summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.class-worksheet-spread {
+    display: grid;
+    grid-template-columns: minmax(232px, .36fr) minmax(0, 1fr);
+    min-width: 0;
+    background: #fffdf7;
+    border: 1px solid #ded8cb;
+    border-radius: 16px;
+    overflow: hidden;
+}
+
+.class-worksheet-directory {
+    padding: 24px;
+    border-inline-end: 1px solid #ded8cb;
+    background: #f6f0e5;
+}
+
+.class-worksheet-directory ol {
+    margin: 12px 0 24px;
+}
+
+.class-worksheet-directory button {
+    width: 100%;
+    text-align: start;
+    overflow-wrap: anywhere;
+    background: transparent;
+    border: 1px solid transparent;
+}
+
+.class-worksheet-directory button[aria-current] {
+    border-color: #dfc9bc;
+    background: #f5eadf;
+    font-weight: 600;
+}
+
+.class-worksheet-directory button:hover {
+    background: #f5eadf;
+}
+
+.class-worksheet-student {
+    min-height: 320px;
+    max-height: clamp(320px, 68dvh, 768px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 24px 32px;
+    unicode-bidi: plaintext;
+    overflow-wrap: anywhere;
+}
+
+.class-worksheet-student:focus-visible {
+    outline-offset: -4px;
+}
+
+.class-worksheet-student article {
+    padding-block: 12px;
+    scroll-margin-block-start: 8px;
+}
+
+.class-worksheet-student :is(p, .class-worksheet-answer-space),
+.class-retest-question p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.class-worksheet-student p {
+    margin: 8px 0 12px;
+    line-height: 1.65;
+}
+
+.class-worksheet-student img,
+.class-retest-figure img {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+    margin-block: 8px;
+}
+
+.class-worksheet-answer-space {
+    color: #5d5344;
+    border-bottom: 1px solid #bcb5a8;
+    font-size: 12px;
+}
+
+.class-retest-history {
+    margin-block: 20px;
+}
+
+.class-retest :is(.class-retest-original, .class-retest-record) details {
+    margin: 8px 0 8px 16px;
+}
+
+.class-retest-record,
+.class-retest-original {
+    margin-block: 8px;
+}
+
+.class-retest-form fieldset {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+.class-retest-form button[type=submit] {
+    justify-self: start;
+}
+
+.class-retest-draft-row {
+    display: grid;
+    gap: 8px;
+    padding-block: 12px;
+    border-bottom: 1px solid #ded8cb;
+}
+
+.class-retest-score-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 112px minmax(112px, 176px);
+    align-items: start;
+    gap: 8px 16px;
+}
+
+.class-retest-score-row details {
+    padding-block: 4px;
+}
+
+.class-retest-score-row output {
+    margin-top: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.class-retest-score-row output[data-invalid] {
+    color: #842c23;
+}
+
+.class-retest-number {
+    width: 104px;
+    font-variant-numeric: tabular-nums;
+}
+
+.class-retest-metrics {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.class-retest-question {
+    min-width: 0;
+    padding-inline-start: 16px;
+}
+
+.class-retest-question mark {
+    color: inherit;
+    background: #ead5a0;
+}
+
+.class-retest-question p {
+    margin-block: 8px;
+}
+
+.class-retest-figure {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.class-retest-marker {
+    position: absolute;
+    border: 2px solid #a64e36;
+    background: #ead5a038;
+    pointer-events: none;
+}
+
+.class-retest-replacement {
+    padding-block: 8px;
+}
+
+.class-retest-replacement-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+    gap: 12px;
+    margin-block: 12px;
+}
+
+@media (max-width: 760px) {
+    .class-worksheet-spread {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .class-worksheet-directory {
+        border-inline-end: 0;
+        border-bottom: 1px solid #ded8cb;
+    }
+
+    .class-retest-score-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .class-retest-score-row details {
+        grid-column: 1 / -1;
+    }
+}

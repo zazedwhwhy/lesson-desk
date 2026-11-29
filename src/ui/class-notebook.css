@@ -1,22 +1,23 @@
 .class-notebook {
     position:fixed;
     inset:var(--desk-caption-height, 0px) 0 0;
-    margin:auto;
-    width:min(1400px, calc(100vw - 32px));
-    height:calc(100dvh - var(--desk-caption-height, 0px) - 32px);
+    margin:0;
+    box-sizing:border-box;
+    width:100%;
+    height:calc(100dvh - var(--desk-caption-height, 0px));
     max-width:none;
     max-height:none;
     overflow:auto;
     overscroll-behavior:contain;
-    padding:24px 32px;
-    border:1px solid #ded8cb;
-    border-radius:var(--desk-dialog-radius, 16px);
+    padding:20px clamp(20px, 3vw, 64px);
+    border:0;
+    border-radius:0;
     background:#faf7ef;
     color:#302c26;
     text-align:left;
     font:16px/1.5 system-ui, sans-serif;
 }
-.class-notebook::backdrop {background:rgb(48 44 38 / 45%);}
+.class-notebook::backdrop {background:#eeeae0;}
 .class-notebook :is(input,select,textarea,button) {font:inherit;max-width:100%;}
 .class-notebook input:not([type=checkbox]):not([type=radio]), .class-notebook select, .class-notebook textarea {
     min-width:0;
@@ -30,8 +31,8 @@
 .class-notebook button {min-height:36px;white-space:normal;}
 .class-notebook :focus-visible {outline:2px solid #975139;outline-offset:2px;}
 .class-header,.class-scope,.class-fields,.class-tabs {display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
-.class-header {justify-content:space-between;margin-bottom:12px;}
-.class-notebook h2 {margin:0;font-size:24px;}
+.class-header {gap:24px;margin-bottom:16px;}
+.class-notebook h2 {margin:0;font:400 28px/1.35 WenKai,serif;}
 .class-notebook h3 {font-size:18px;margin:16px 0 8px;}
 .class-scope {align-items:flex-end;}
 .class-scope label,.class-fields label {display:grid;gap:4px;max-width:100%;font-size:14px;}
@@ -49,7 +50,45 @@
 .class-correction {position:fixed;z-index:10;inset:auto 16px 16px;max-width:720px;margin:auto;background:#fffdf7;padding:24px;border:2px solid #a64e36;border-radius:12px;}
 .class-correction label {display:block;margin-block:8px;}
 @media (max-width:800px) {
-    .class-notebook {padding:12px;width:calc(100vw - 8px);}
+    .class-notebook {padding:12px;width:100%;}
     .class-content {overflow-x:auto;}
     .class-tabs button {padding:8px;}
 }
+
+.class-notebook [hidden] {display:none !important;}
+.class-notebook-reading[open] {display:flex;flex-direction:column;padding:0;overflow:hidden;}
+.class-notebook-reading .class-content {flex:1;min-height:0;overflow:hidden;}
+.class-notebook .class-back, .class-notebook .class-text-button {
+    background:transparent;color:#754632;border:0;padding:4px 8px;
+}
+.class-notebook .class-back:hover,.class-notebook .class-text-button:hover {background:#eee8dc;}
+.class-scope {gap:8px 16px;}
+.class-scope select {max-width:min(640px, 90vw);}
+.class-header h2 {overflow-wrap:anywhere;}
+.class-tabs {margin:12px 0 16px;}
+.class-notice {margin:4px 0 8px;color:#5d5344;font-size:14px;}
+.class-scores {max-width:1120px;margin-inline:auto;}
+.class-scores > fieldset > .nb-row {gap:8px 24px;}
+.class-scores .nb-row label,.class-scores .class-paste-label {display:flex;align-items:start;flex-direction:column;gap:4px;font-size:14px;}
+.class-scores .class-paste-label {margin-top:12px;}
+.class-scores .class-paste-label textarea {font:15px/1.5 system-ui;min-height:60px;resize:vertical;}
+.class-paste-options {margin-block:8px 12px;}
+.class-paste-options summary {width:fit-content;cursor:pointer;color:#695844;font-size:14px;}
+.class-score-preview {width:100%;}
+.class-score-preview thead {color:#605748;background:#f1ece1;font-size:14px;}
+.class-score-preview .class-text-button {font:500 18px WenKai,serif;}
+.class-score-preview .class-score-included {color:#873e2d;font-weight:600;}
+.class-score-preview .class-score-details {background:#f4efe4;}
+.class-score-details .class-fields {margin:0 0 8px;}
+.class-score-save {position:sticky;bottom:0;z-index:1;display:flex;align-items:center;gap:12px;padding:8px 0;background:#faf7ef;flex-wrap:wrap;}
+@media (max-height:800px) {
+    .class-notebook:not(.class-notebook-reading) {padding-block:12px;}
+    .class-header {margin-bottom:8px;}
+    .class-tabs {margin-block:8px;}
+    .class-score-preview :is(th,td) {padding-block:4px;}
+}
+
+.class-notebook[open] {display:flex;flex-direction:column;overflow:auto;}
+.class-notebook > :is(.class-header,.class-scope,.class-tabs,.class-notice) {flex:none;}
+.class-notebook .class-content {flex:1;min-height:0;overflow:auto;}
+.class-notebook .class-content:has(> .class-lesson) {overflow:hidden;}

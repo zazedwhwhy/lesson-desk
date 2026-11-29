@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClassRow, ClassSession } from '../core/class-book';
 import {
   collectionReasons, editScoreField, findSubquestion, hasMeasuredScore, hasScore, isCollected, planScorePaste,
-  scoreFields, scoreFieldText, scoreIssues, scoreLabel, scoreNumber, scoreRates, type ScoreField,
+  retainCountDenominator, scoreFields, scoreFieldText, scoreIssues, scoreLabel, scoreNumber, scoreRates, type ScoreField,
 } from '../core/class-scores';
 
-type Props = { session: ClassSession; participants?: number; onSave: (next: ClassSession) => Promise<ClassSession> };
+type Props = { session: ClassSession; participants?: number; onSave: (next: ClassSession) => Promise<ClassSession>; onComplete: (message: string) => void };
 type RowInputs = Partial<Record<ScoreField, { text: string; error?: string }>>;
 const fields = Object.keys(scoreFields) as ScoreField[];
 const decisionLabels = { auto: '按门槛', include: '手动收录', exclude: '取消收录' } as const;
@@ -13,8 +13,6 @@ const sourceKeys = { wrong: 'wrongSource', notFull: 'notFullSource', loss: 'loss
 const percentage = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 });
 const formatPercent = (value: number) => percentage.format(value) + '%';
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
-const cellStyle = { verticalAlign: 'top', padding: 4, textAlign: 'left' } satisfies CSSProperties;
-
 function insertSubquestion(rows: ClassRow[], parent: ClassRow, number: string): ClassRow[] {
   const index = /^\d+\((\d+)\)$/.exec(number)?.[1];
   if (!index) throw new Error('小问题号应写成 18（3）');
@@ -41,7 +39,7 @@ export function ClassScores(props: Props) {
   return <ScoresEditor key={props.session.id} {...props} />;
 }
 
-function ScoresEditor({ session, participants, onSave }: Props) {
+function ScoresEditor({ session, participants, onSave, onComplete }: Props) {
   const [rows, setRows] = useState(session.rows);
   const [inputs, setInputs] = useState<Record<string, RowInputs>>({});
   const [common, setCommon] = useState(String(session.participants ?? participants ?? ''));
@@ -56,8 +54,18 @@ function ScoresEditor({ session, participants, onSave }: Props) {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
   const [failure, setFailure] = useState('');
-  const table = useRef<HTMLTableElement>(null);
-  const commonValue = useRef(session.participants ?? participants);
+  const [expanded, setExpanded] = useState<string>('');
+  const detailFields = useRef<HTMLDivElement>(null);
+  const nextField = useRef<ScoreField | null>(null);
+  useLayoutEffect(() => {
+    if (nextField.current) {
+      const input = detailFields.current?.querySelector<HTMLInputElement>(`[data-score-field="${nextField.current}"]`);
+      input?.focus();
+      input?.select();
+      nextField.current = null;
+    }
+  }, [expanded]);
+  const [pasteWarnings, setPasteWarnings] = useState<ReturnType<typeof planScorePaste>['issues']>([]);
 
   const pastePlan = useMemo(() => previewPaste ? planScorePaste(paste, rows, { field, startId }) : undefined,
     [previewPaste, paste, rows, field, startId]);
@@ -99,41 +107,41 @@ function ScoresEditor({ session, participants, onSave }: Props) {
     return { rows: next, inputs: nextInputs };
   }, [pastePlan, rows, inputs]);
 
-  function applyPaste() {
-    if (!pastePlan) return;
-    setRows(pastedDraft.rows);
-    setInputs(pastedDraft.inputs);
-    setPreviewPaste(false);
-    setStatus(`已应用 ${pastePlan.changes.length} 题成绩`);
-  }
-  const invalidRows = new Set(Object.entries(pastedDraft.inputs)
-    .filter(([, row]) => Object.values(row).some(input => input?.error))
-    .map(([id]) => id));
-  const snapshot = pastedDraft.rows.flatMap(row => {
+  const visibleRows = pastedDraft.rows;
+  const warnings = pastePlan?.issues ?? pasteWarnings;
+  const warningsByNumber = new Map(warnings.filter(issue => issue.number).map(issue => [issue.number!, issue.message]));
+  const invalidRows = new Set(visibleRows.filter(row => warningsByNumber.has(scoreNumber(row.number)) || scoreIssues(row.score, settings).length
+    || Object.values(pastedDraft.inputs[row.id] ?? {}).some(input => input?.error)).map(row => row.id));
+  const snapshot = visibleRows.flatMap(row => {
     if (!invalidRows.has(row.id)) return [row];
     const saved = savedRows.get(row.id);
-    return saved ? [saved] : [];
+    return saved ? [{ ...saved, score: retainCountDenominator(saved.score, session.participants, settings.participants) }] : [];
   });
-  const measured = snapshot.filter(row => hasMeasuredScore(row.score,settings)).length;
+  const measured = snapshot.filter(row => hasMeasuredScore(row.score, settings)).length;
   const collected = snapshot.filter(row => isCollected(row, settings)).length;
 
+  // A manual edit starts from the preview, including any pasted subquestions.
+  function keepPreview() {
+    if (!pastePlan) return;
+    setRows(visibleRows);
+    setInputs(pastedDraft.inputs);
+    setPasteWarnings(pastePlan.issues);
+    setPreviewPaste(false);
+  }
+
   function updateRow(id: string, change: (row: ClassRow) => ClassRow) {
+    keepPreview();
     setRows(current => current.map(row => row.id === id ? change(row) : row));
     setStatus('');
   }
 
   function changeCommon(value: string) {
+    keepPreview();
     setCommon(value);
     setStatus('');
-    try {
-      const next = editScoreField({}, 'participants', value).participants;
-      if (next === commonValue.current) return;
-      if (next === undefined) { commonValue.current = undefined; return; }
-      commonValue.current = next;
-      setRows(current => current.map(row => row.score.participants === undefined
-        ? { ...row, score: { ...row.score, wrongSource: undefined, notFullSource: undefined } }
-        : row));
-    } catch { return; }
+    setRows(current => current.map(row => row.score.participants === undefined
+      ? { ...row, score: { ...row.score, wrongSource: undefined, notFullSource: undefined } }
+      : row));
   }
 
   function changeField(row: ClassRow, field: ScoreField, value: string) {
@@ -141,7 +149,9 @@ function ScoresEditor({ session, participants, onSave }: Props) {
     try {
       const score = editScoreField(row.score, field, value);
       updateRow(row.id, current => ({ ...current, score }));
+      setPasteWarnings(warnings.filter(issue => issue.number !== scoreNumber(row.number)));
     } catch (caught) {
+      keepPreview();
       error = errorText(caught);
     }
     setInputs(current => ({ ...current, [row.id]: { ...current[row.id], [field]: { text: value, error } } }));
@@ -152,23 +162,19 @@ function ScoresEditor({ session, participants, onSave }: Props) {
     setInputs(current => ({ ...current, [rowId]: { ...current[rowId], [field]: undefined } }));
   }
 
-  function nextInput(current: HTMLInputElement, field: ScoreField) {
-    const column = Array.from(table.current?.querySelectorAll<HTMLInputElement>(`input[data-score-field="${field}"]`) ?? []);
-    const next = column[column.indexOf(current) + 1];
-    next?.focus();
-    next?.select();
-  }
-
   function addSubquestion() {
     const number = scoreNumber(subNumber);
     const parentNumber = /^\d+(?=\(\d+\)$)/.exec(number)?.[0];
-    const parents = rows.filter(row => scoreNumber(row.number) === parentNumber);
-    if (!parentNumber || parents.length !== 1 || rows.some(row => scoreNumber(row.number) === number)) {
+    const parents = visibleRows.filter(row => scoreNumber(row.number) === parentNumber);
+    if (!parentNumber || parents.length !== 1 || visibleRows.some(row => scoreNumber(row.number) === number)) {
       setFailure('请输入尚未录入的原卷小问，如 18（3）');
       return;
     }
     try {
-      setRows(insertSubquestion(rows, parents[0], number));
+      keepPreview();
+      const next = insertSubquestion(visibleRows, parents[0], number);
+      setRows(next);
+      setExpanded(next.find(row => row.number === number)!.id);
       setSubNumber('');
       setFailure('');
     } catch (error) {
@@ -187,7 +193,10 @@ function ScoresEditor({ session, participants, onSave }: Props) {
       setRows(pastedDraft.rows.map(row => invalidRows.has(row.id) ? row : storedRows.get(row.id)!));
       setWrong(String(stored.wrongThreshold)); setLoss(String(stored.lossThreshold??'')); setCommon(String(stored.participants??''));
       if (previewPaste) { setInputs(pastedDraft.inputs); setPreviewPaste(false); }
-      setStatus(`已保存 ${measured} 题成绩，收录 ${collected} 题${invalidRows.size ? `，${invalidRows.size} 行格式错误待修正` : ''}`);
+      setPasteWarnings(warnings);
+      const message = `已保存 ${measured} 题成绩，收录 ${collected} 题`;
+      if (invalidRows.size || warnings.length) setStatus(message + '，其余行请核对。');
+      else onComplete(message);
     } catch (error) {
       setFailure(errorText(error));
     } finally {
@@ -196,7 +205,7 @@ function ScoresEditor({ session, participants, onSave }: Props) {
   }
 
   const wrongLabel = scoreLabel(settings);
-  return <section aria-label="整卷成绩录入" data-class-busy={saving} data-class-dirty={
+  return <section className="class-scores" aria-label="整卷成绩录入" data-class-busy={saving} data-class-dirty={
     (previewPaste && !!paste.trim() || rows.length!==savedRows.size || rows.some(row => {
       const saved=savedRows.get(row.id);
       if (!saved || row.decision!==saved.decision) return true;
@@ -216,127 +225,80 @@ function ScoresEditor({ session, participants, onSave }: Props) {
       {configured?.lossThreshold===null && snapshot.some(row=>scoreRates(row.score,settings).loss!==undefined) &&
         <p role="status">本场已有平均失分率。填写平均失分率门槛后，工作台会按这一项自动收录。</p>}
       {settingsError && <p className="error-text" role="alert">{settingsError}</p>}
-      <label>粘贴成绩<textarea value={paste} rows={4} placeholder="题号　错误率　满分　平均分　得分率" onChange={event => { setPaste(event.target.value); setPreviewPaste(Boolean(event.target.value.trim())); }} /></label>
-      <div className="nb-row">
-        <button type="button" disabled={!paste.trim()} onClick={() => setPreviewPaste(true)}>预览粘贴</button>
-        <label>单列从<select value={startId} onChange={event => setStartId(event.target.value)}>
-          {rows.map(row => <option key={row.id} value={row.id}>第 {row.number} 题</option>)}
-        </select></label>
-        <label>单列指标<select value={field} onChange={event => setField(event.target.value as ScoreField)}>
-          {fields.map(key => <option key={key} value={key}>{scoreFields[key]}</option>)}
-        </select></label>
-      </div>
-      {pastePlan && <section aria-label="粘贴预览">
-        <h3>粘贴预览</h3>
-        {pastePlan.changes.length ? <ul>{pastePlan.changes.map(change => <li key={change.line}>
-          第 {change.number} 题{change.fields.map(difference => <span key={difference.field}> · {scoreFields[difference.field]} {difference.before ? `${difference.before} → ` : ''}{difference.after}</span>)}
-          {(() => {
-            const before = 'rowId' in change.target ? savedRows.get(change.target.rowId) : undefined;
-            const rates = scoreRates(change.after, settings);
-            const reasons = collectionReasons(change.after, settings);
-            const oldReasons = before ? collectionReasons(before.score, session) : [];
-            const included = isCollected({score:change.after,decision:before?.decision ?? 'auto'},settings);
-            return <div>
-              {rates.wrong !== undefined && <span>{wrongLabel} {formatPercent(rates.wrong)} · </span>}
-              {rates.loss !== undefined && <span>平均失分率 {formatPercent(rates.loss)} · </span>}
-              <strong>{included ? '收录' : '仅保存成绩'}</strong>
-              {before && hasScore(before.score) && oldReasons.join() !== reasons.join() && <small> · 达线状态有变化{before.taught && '，保留已讲评'}</small>}
-            </div>;
-          })()}
-          {scoreIssues(change.after, settings).map(issue => <small key={issue.message}> · {issue.message}</small>)}
-        </li>)}</ul> : <p>没有要更新的成绩。</p>}
-        {pastePlan.unchanged > 0 && <p>{pastePlan.unchanged} 行无变化。</p>}
-        {pastePlan.issues.length > 0 && <ul className="error-text">{pastePlan.issues.map(issue => <li key={issue.line}>
-          第 {issue.line} 行{issue.number && ` · 第 ${issue.number} 题`} · {issue.message}
-        </li>)}</ul>}
-        <div className="nb-row">
-          <button type="button" disabled={!pastePlan.changes.length} onClick={applyPaste}>应用 {pastePlan.changes.length} 题变动</button>
-          <button type="button" onClick={() => setPreviewPaste(false)}>关闭粘贴预览</button>
+      <label className="class-paste-label">粘贴成绩<textarea value={paste} rows={2} placeholder="题号　错误率　满分　平均分　得分率" onChange={event => {
+        setPaste(event.target.value); setPreviewPaste(Boolean(event.target.value.trim())); setPasteWarnings([]); setStatus('');
+      }}/></label>
+      <details className="class-paste-options"><summary>单列成绩与小问</summary>
+        <div className="class-fields">
+          <label>单列从<select value={startId} onChange={event => { setStartId(event.target.value); setPreviewPaste(Boolean(paste.trim())); }}>
+            {rows.map(row => <option key={row.id} value={row.id}>第 {row.number} 题</option>)}
+          </select></label>
+          <label>单列指标<select value={field} onChange={event => { setField(event.target.value as ScoreField); setPreviewPaste(Boolean(paste.trim())); }}>
+            {fields.map(key => <option key={key} value={key}>{scoreFields[key]}</option>)}
+          </select></label>
+          <label>小问题号<input size={8} placeholder="18（3）" value={subNumber} onChange={event => setSubNumber(event.target.value)}/></label>
+          <button type="button" disabled={!subNumber.trim()} onClick={addSubquestion}>添加小问</button>
         </div>
-      </section>}
-
-      <div className="nb-row" style={{ marginTop: 16 }}>
-        <h3>{previewPaste ? '粘贴前的成绩' : '收录预览'}</h3>
-        <label>小问题号<input size={8} placeholder="18（3）" value={subNumber} onChange={event => setSubNumber(event.target.value)} /></label>
-        <button type="button" disabled={!subNumber.trim()} onClick={addSubquestion}>添加小问</button>
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-        <table aria-label={previewPaste ? '粘贴前的成绩' : '收录预览'} ref={table} style={{ borderSpacing: 0, width: '100%' }}>
-          <thead><tr>
-            <th scope="col" style={cellStyle}>题号</th>
-            {fields.map(key => <th key={key} scope="col" style={cellStyle}>{scoreFields[key]}</th>)}
-            <th scope="col" style={cellStyle}>入本及指标</th>
-          </tr></thead>
-          <tbody>{rows.map(row => {
-            const { score } = row;
-            const rates = scoreRates(score, settings);
-            const issues = scoreIssues(score, settings);
-            const resolved = scoreIssues({ ...score, wrongSource: undefined, notFullSource: undefined, lossSource: undefined }, settings)
-              .filter(issue => issue.metric && score[sourceKeys[issue.metric]]);
-            const reasons = collectionReasons(score, settings);
-            const included = isCollected({ ...row, score }, settings);
-            const saved = savedRows.get(row.id);
-            const previous = saved && hasScore(saved.score) ? collectionReasons(saved.score, session) : undefined;
-            return <tr key={row.id}>
-              <th scope="row" style={{ ...cellStyle, whiteSpace: 'nowrap' }}>{row.number}</th>
-              {fields.map(key => <td key={key} style={cellStyle}>
-                <input
-                  aria-label={`第 ${row.number} 题 ${scoreFields[key]}`} aria-invalid={Boolean(inputs[row.id]?.[key]?.error)}
-                  data-score-field={key} inputMode={key.endsWith('Count') || key === 'participants' ? 'numeric' : 'decimal'}
-                  size={5} style={{ width: '100%', minWidth: 64 }}
-                  placeholder={key === 'participants' && settings.participants !== undefined ? String(settings.participants) : undefined}
-                  value={inputs[row.id]?.[key]?.text ?? scoreFieldText(score, key)}
-                  onChange={event => changeField(row, key, event.target.value)} onBlur={() => finishField(row.id, key)}
-                  onKeyDown={event => {
-                    if (event.key !== 'Enter') return;
-                    event.preventDefault();
-                    nextInput(event.currentTarget, key);
-                  }}
-                />
-                {inputs[row.id]?.[key]?.error && <small className="error-text">{inputs[row.id][key]?.error}</small>}
-              </td>)}
-              <td style={{ ...cellStyle, minWidth: 168 }}>
-                <select aria-label={`第 ${row.number} 题收录方式`} value={row.decision} onChange={event => {
-                  const decision = event.target.value as ClassRow['decision'];
-                  updateRow(row.id, current => ({ ...current, decision }));
-                }}>
-                  {Object.entries(decisionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-                <div>{invalidRows.has(row.id) || issues.length ? '暂缓入本' : included ? '收录' : hasScore(score) ? '仅保存成绩' : '未统计'}
-                  {reasons.length > 0 && ` · ${reasons.map(reason => reason === 'wrong' ? `${wrongLabel}达线` : '平均失分率达线').join('、')}`}</div>
-                <small>{[
-                  rates.wrong !== undefined && `${wrongLabel} ${formatPercent(rates.wrong)}`,
-                  rates.notFull !== undefined && basis === 'wrong' && `未满分率 ${formatPercent(rates.notFull)}`,
-                  rates.loss !== undefined && `平均失分率 ${formatPercent(rates.loss)}`,
-                ].filter(Boolean).join(' · ')}</small>
-                {previous && previous.join() !== reasons.join() && <small style={{ display: 'block' }}>达线状态有变化{row.taught && '，保留已讲评'}</small>}
-                {[...issues, ...resolved].map(issue => {
-                  const metric = issue.metric;
-                  const chosen = metric && score[sourceKeys[metric]];
-                  return <div key={issue.message} className={chosen ? undefined : 'error-text'}>
-                    {issue.message}
-                    {metric && <div className="nb-row">
-                      <button type="button" aria-pressed={chosen === 'reported'} onClick={() => updateRow(row.id, current => ({ ...current, score: { ...current.score, [sourceKeys[metric]]: 'reported' } }))}>
-                        采用表列 {formatPercent(issue.reported)}
-                      </button>
-                      <button type="button" aria-pressed={chosen === 'calculated'} onClick={() => updateRow(row.id, current => ({ ...current, score: { ...current.score, [sourceKeys[metric]]: 'calculated' } }))}>
-                        采用换算 {formatPercent(issue.calculated)}
-                      </button>
-                    </div>}
-                  </div>;
-                })}
-              </td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
-      <div className="nb-row" style={{ marginTop: 16 }}>
+      </details>
+      {warnings.length > 0 && <ul role="alert">{warnings.map(issue => <li key={issue.line}>粘贴第 {issue.line} 行{issue.number && ` · 第 ${issue.number} 题`} · {issue.message}</li>)}</ul>}
+      <table aria-label="收录预览" className="class-score-preview">
+        <thead><tr><th>题号</th><th>本班成绩</th><th>收录结果</th><th>收录方式</th></tr></thead>
+        <tbody>{visibleRows.map(row => {
+          const { score } = row;
+          const rates = scoreRates(score, settings);
+          const issues = scoreIssues(score, settings);
+          const resolved = scoreIssues({ ...score, wrongSource: undefined, notFullSource: undefined, lossSource: undefined }, settings)
+            .filter(issue => issue.metric && score[sourceKeys[issue.metric]]);
+          const included = isCollected(row, settings);
+          const saved = savedRows.get(row.id);
+          const thresholdChanged = saved && hasScore(saved.score) &&
+            collectionReasons(saved.score, session).join() !== collectionReasons(score, settings).join();
+          const summary = [
+            rates.wrong !== undefined && `${wrongLabel} ${formatPercent(rates.wrong)}`,
+            rates.notFull !== undefined && basis === 'wrong' && `未满分率 ${formatPercent(rates.notFull)}`,
+            rates.loss !== undefined && `平均失分率 ${formatPercent(rates.loss)}`,
+          ].filter(Boolean).join(' · ');
+          return <Fragment key={row.id}><tr>
+            <th scope="row"><button type="button" className="class-text-button" aria-expanded={expanded === row.id} onClick={() => setExpanded(expanded === row.id ? '' : row.id)}>第 {row.number} 题</button></th>
+            <td>{warningsByNumber.get(scoreNumber(row.number)) ?? (summary || (issues.length ? issues[0].message : '未统计'))}</td>
+            <td className={included ? 'class-score-included' : undefined}>{invalidRows.has(row.id) ? '待核实' : included ? '将收录' : hasScore(score) ? '仅保存成绩' : '—'}</td>
+            <td><select aria-label={`第 ${row.number} 题收录方式`} value={row.decision} onChange={event => {
+              const decision = event.target.value as ClassRow['decision'];
+              updateRow(row.id, current => ({ ...current, decision }));
+            }}>{Object.entries(decisionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></td>
+          </tr>{expanded === row.id && <tr><td colSpan={4} className="class-score-details">
+            <div className="class-fields" ref={detailFields}>{fields.map(key => <label key={key}>{scoreFields[key]}
+              <input data-score-field={key} aria-label={`第 ${row.number} 题 ${scoreFields[key]}`} aria-invalid={Boolean(inputs[row.id]?.[key]?.error)}
+                inputMode={key.endsWith('Count') || key === 'participants' ? 'numeric' : 'decimal'} size={7}
+                placeholder={key === 'participants' && settings.participants !== undefined ? String(settings.participants) : undefined}
+                value={pastedDraft.inputs[row.id]?.[key]?.text ?? scoreFieldText(score, key)}
+                onChange={event => changeField(row, key, event.target.value)} onBlur={() => finishField(row.id, key)}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                  const next = visibleRows[visibleRows.indexOf(row) + 1];
+                  if (next) { event.preventDefault(); nextField.current = key; setExpanded(next.id); }
+                }}/>
+              {inputs[row.id]?.[key]?.error && <small role="alert">{inputs[row.id][key]?.error}</small>}
+            </label>)}</div>
+            {thresholdChanged && <p>达线状态有变化{row.taught && '，保留已讲评'}</p>}
+            {[...issues, ...resolved].map(issue => {
+              const metric = issue.metric;
+              return <div key={issue.message}>{issue.message} {metric && (['reported','calculated'] as const).map(source =>
+                <button type="button" key={source} aria-pressed={score[sourceKeys[metric]] === source}
+                  onClick={() => updateRow(row.id, current => ({ ...current, score: { ...current.score, [sourceKeys[metric]]: source } }))}>
+                  {source === 'reported' ? '采用表列' : '采用换算'} {formatPercent(issue[source])}
+                </button>)}</div>;
+            })}
+          </td></tr>}</Fragment>;
+        })}</tbody>
+      </table>
+      <div className="class-score-save">
         <button type="button" className="primary" disabled={!configured || saving} onClick={save}>
           {saving ? '正在保存' : `保存 ${measured} 题成绩，收录 ${collected} 题`}
         </button>
-        {invalidRows.size > 0 && <small>{invalidRows.size} 行格式错误，本次保留其已保存成绩。</small>}
+        {invalidRows.size > 0 && <small>{invalidRows.size} 行待核实，可先保存其余题目。</small>}
         {status && <span role="status">{status}</span>}
-        {failure && <span className="error-text" role="alert">{failure}</span>}
+        {failure && <span role="alert">{failure}</span>}
       </div>
     </fieldset>
   </section>;

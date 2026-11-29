@@ -3,6 +3,7 @@ import { BrowserWindow } from 'electron';
 import { getAnswerSpacePx } from '../core/class-answer-space';
 import { renderFormula, splitMath } from '../core/math-text';
 import { notebookDeck, outputSchema, type NotebookEntry } from '../core/notebook';
+import { defaultSlideLayout, paginateBlocks } from '../core/slide-layout';
 import { exportLessonSlides } from './export';
 
 const entities: Record<string, string> = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
@@ -31,7 +32,7 @@ async function writeA4(content: string, rules: string, file: string) {
 }
 
 export function classWorksheetHtml(entries: NotebookEntry[]) {
-    return '<h1>班级复测题单</h1>'+entries.map(entry => {
+    return '<h1>'+escape(entries[0].projectTitle)+'</h1>'+entries.map(entry => {
         const text = entry.subject === 'chemistry' ? formulaHtml : escape;
         const space = getAnswerSpacePx('auto', entry.studentText);
         return '<article><h2>'+escape(entry.title)+'</h2>'+
@@ -39,6 +40,22 @@ export function classWorksheetHtml(entries: NotebookEntry[]) {
             entry.images.map(src => '<img alt="题图" src="'+escape(src)+'">').join('')+
             '<p>'+text(entry.studentText)+'</p><div class="space" style="min-height:'+space+'px">作答区</div></article>';
     }).join('');
+}
+
+export function classWorksheetDeck(entries: NotebookEntry[]) {
+    return entries.flatMap(entry => {
+        const slides = notebookDeck([entry], { ids: [entry.id], audience: 'student', modules: ['material', 'question'] });
+        const question = slides.pop()!;
+        const rows = Math.max(1, Math.min(4, Math.ceil(getAnswerSpacePx('auto', entry.studentText) / 120)));
+        const answerSpace = { label: '作答区', text: Array(rows).fill('＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿').join('\n') };
+        const pages = paginateBlocks([...question.blocks, answerSpace], defaultSlideLayout, question.kind);
+        return [...slides, ...pages.map(blocks => ({ ...question, blocks }))];
+    });
+}
+
+export async function exportClassWorksheetPpt(entries: NotebookEntry[], file: string) {
+    const first = entries[0];
+    return exportLessonSlides(classWorksheetDeck(entries), first.projectTitle, first.subject, file);
 }
 
 export async function printClassWorksheet(entries: NotebookEntry[], file: string) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { classScoreSchema, collectionReasons, editScoreField, hasMeasuredScore, isCollected, planScorePaste, scoreIssues, scoreRates } from '../src/core/class-scores';
+import { classScoreSchema, collectionReasons, editScoreField, hasMeasuredScore, isCollected, planScorePaste, retainCountDenominator, scoreIssues, scoreRates } from '../src/core/class-scores';
 
 it('keeps the two measured rates distinct and collects a question at the threshold', () => {
   const score = classScoreSchema.parse({ notFullCount: 26, maxScore: 6, averageScore: 4.8 });
@@ -75,4 +75,13 @@ it('does not substitute the reported percent after a chosen count calculation lo
   expect(scoreRates(score, { participants: 10 })).toEqual({ wrong: 50 });
   expect(scoreIssues(score)).toEqual([{ message: '缺少参与人数，成绩待核实' }]);
   expect(isCollected({ score, decision: 'auto' }, settings)).toBe(false);
+});
+
+it('在部分保存时为冲突行保留实测分母，其他题可采用新人数', () => {
+  const saved = { wrongCount: 14 };
+  const retained = retainCountDenominator(saved, 38, 10);
+  expect(retained).toEqual({ wrongCount: 14, participants: 38 });
+  expect(scoreRates(retained, { participants: 10 }).wrong).toBeCloseTo(36.842);
+  expect(retainCountDenominator({ wrongCount: 0, participants: 20 }, 38, 10).participants).toBe(20);
+  expect(retainCountDenominator({ wrongRate: 18 }, 38, 10)).toEqual({ wrongRate: 18 });
 });

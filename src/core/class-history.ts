@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import type { ClassBook, ClassRow, ClassSession, PreparedVersion } from './class-book';
-import { scoreRates } from './class-scores';
+import { scoreNumber, scoreRates } from './class-scores';
 import { variantFigureIndices } from './class-lesson';
 import { localDay } from './notebook';
 
 const percent = z.number().min(0).max(100);
 const participantCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const questionSnapshotSchema = z.object({
+export const questionSnapshotSchema = z.object({
   kind: z.enum(['original', 'variant']),
   versionId: z.string().min(1),
+  versionNumber: z.number().int().positive().optional(),
   number: z.string(),
   stem: z.string(),
   material: z.string(),
@@ -16,6 +17,7 @@ const questionSnapshotSchema = z.object({
   images: z.array(z.string()),
   evidence: z.string(),
   evidenceKind: z.string(),
+  evidencePhrases: z.array(z.string().min(1)).optional(),
   evidenceBlock: z.string().optional(),
   condition: z.string().optional(),
   warning: z.string().optional(),
@@ -49,6 +51,7 @@ export const classRetestSchema = z.object({
   id: z.string().min(1),
   classId: z.string().min(1),
   sessionId: z.string().min(1),
+  worksheetId: z.string().min(1).optional(),
   subject: z.enum(['english', 'chinese', 'chemistry']),
   term: z.string().trim().min(1),
   date: z.iso.date(),
@@ -83,7 +86,7 @@ export type ClassRetest = z.infer<typeof classRetestSchema>;
 export type RetestQuestion = z.infer<typeof questionSnapshotSchema>;
 export type RetestScore = z.infer<typeof retestScoreSchema>;
 export type RetestResult = ClassRetest['results'][number];
-type RetestInput = Pick<ClassRetest, 'id' | 'date' | 'term' | 'participants' | 'note'> & {
+type RetestInput = Pick<ClassRetest, 'id' | 'date' | 'term' | 'participants' | 'note' | 'worksheetId'> & {
   results: Pick<RetestResult, 'rowId' | 'topic' | 'taught' | 'question' | 'score'>[];
 };
 
@@ -128,9 +131,12 @@ export function classQuestionSnapshot(row: ClassRow, sessionId: string, variant?
   const lessonId = row.taughtLessonId ?? row.lessonId;
   const lesson = row.versions.find(version => version.id === lessonId && version.kind === 'lesson' && version.reviewed);
   const evidence = variant ?? lesson;
+  const versionNumber = variant && row.versions.filter(version => version.kind === 'variant')
+    .findIndex(version => version.id === variant.id) + 1;
   return {
     kind: variant ? 'variant' : 'original',
     versionId: variant?.id ?? row.sourceId,
+    versionNumber: versionNumber || undefined,
     number: row.number,
     stem: variant?.question ?? row.stem,
     material: variant ? variant.material ?? '' : row.material,
@@ -139,6 +145,7 @@ export function classQuestionSnapshot(row: ClassRow, sessionId: string, variant?
     questionImageIndices: variant ? variantFigureIndices(variant) : undefined,
     evidence: evidence?.evidence ?? '',
     evidenceKind: evidence?.evidenceKind ?? '',
+    evidencePhrases: evidence?.evidencePhrases,
     evidenceBlock: evidence?.evidenceBlock,
     condition: evidence?.condition,
     warning: evidence?.warning,
@@ -159,10 +166,11 @@ export const classMetricLabels: Record<MetricKind, string> = { wrong: '错误率
 type TermScope = Pick<ClassSession, 'classId' | 'subject' | 'term'>;
 type Thresholds = Pick<ClassSession, 'wrongThreshold' | 'lossThreshold'>;
 export type ClassMetric = { kind: MetricKind; rate: number; threshold: number | null; count?: number; participants?: number };
-type TimelineItem = {
+export type TimelineItem = {
   id: string;
   eventId: string;
   paperId?: string;
+  sheetNumber?: number;
   title: string;
   date: string;
   kind: 'exam' | 'retest';
@@ -204,8 +212,36 @@ export function classRetestMetrics(result: RetestResult, retest: ClassRetest, th
   return metrics;
 }
 
-function meetingThreshold(metric: ClassMetric) {
+export function meetingThreshold(metric: ClassMetric) {
   return metric.threshold !== null && metric.rate >= metric.threshold;
+}
+
+/** Group only a recorded whole question and its subquestions in the same exam sitting. */
+function questionRecords(timeline: TimelineItem[]) {
+  const wholeQuestions = new Map<string, TimelineItem[]>();
+  const children = new Map<string, TimelineItem[]>();
+  const nested = new Set<string>();
+  for (const item of timeline) {
+    const number = scoreNumber(item.question.number);
+    if (item.kind === 'exam' && /^\d+$/.test(number)) {
+      const key = JSON.stringify([item.eventId, number]);
+      wholeQuestions.set(key, [...(wholeQuestions.get(key) ?? []), item]);
+    }
+  }
+  for (const item of timeline) {
+    if (item.kind !== 'exam') continue;
+    const match = /^(\d+)\(\d+\)$/.exec(scoreNumber(item.question.number));
+    if (!match) continue;
+    const candidates = wholeQuestions.get(JSON.stringify([item.eventId, match[1]])) ?? [];
+    const parent = candidates.length === 1 ? candidates[0] : candidates.find(row => row.question.versionId === item.question.versionId);
+    if (parent) {
+      const siblings = children.get(parent.id) ?? [];
+      siblings.push(item);
+      children.set(parent.id, siblings);
+      nested.add(item.id);
+    }
+  }
+  return timeline.filter(item => !nested.has(item.id)).map(main => ({ main, subquestions: children.get(main.id) ?? [] }));
 }
 
 function latestEvent(timeline: TimelineItem[], kind: TimelineItem['kind']) {
@@ -252,6 +288,7 @@ export function classTermHistory(book: ClassBook, scope: TermScope, thresholds?:
       const topic = retestTopic(result);
       add({
         id: `retest:${result.id}`, eventId: retest.id, kind: 'retest', date: retest.date,
+        sheetNumber: sessions.get(retest.sessionId)?.worksheets?.find(sheet => sheet.id === retest.worksheetId)?.shortNumber,
         title: sessions.get(retest.sessionId)?.title ?? '', topic, question: result.question,
         metrics: classRetestMetrics(result, retest, thresholds ?? result),
         taught: topic === result.topic ? result.taught : classTopicTaughtBeforeRetest(book, retest, topic, retest.date),
@@ -262,6 +299,7 @@ export function classTermHistory(book: ClassBook, scope: TermScope, thresholds?:
 
   return [...timelines].map(([topic, timeline]) => {
     timeline.sort((a, b) => a.date.localeCompare(b.date));
+    const records = questionRecords(timeline);
     const highExams = timeline.filter(item => item.paperId !== undefined && item.metrics.some(meetingThreshold));
     const highPapers = new Map<string, { title: string; numbers: Set<string> }>();
     const papersByMetric: Record<MetricKind, Set<string>> = { wrong: new Set(), 'not-full': new Set(), loss: new Set() };
@@ -275,7 +313,8 @@ export function classTermHistory(book: ClassBook, scope: TermScope, thresholds?:
     const concentrations = [...highPapers].filter(([, value]) => value.numbers.size > 1)
       .map(([paperId, value]) => ({ paperId, title: value.title, numbers: [...value.numbers] }));
     return {
-      topic, timeline, concentrations, highPapers: highPapers.size,
+      topic, timeline, records, concentrations, highPapers: highPapers.size,
+      highPaperRecords: [...highPapers.keys()].map(id => highExams.find(item => item.paperId === id)!),
       wrongPapers: papersByMetric.wrong.size, notFullPapers: papersByMetric['not-full'].size, lossPapers: papersByMetric.loss.size,
       lastHighDate: highExams.at(-1)?.date ?? '', latestExam: latestEvent(timeline, 'exam'), latestRetest: latestEvent(timeline, 'retest'),
       stillHighAfterTeaching: timeline.filter(item => item.kind === 'retest' && item.taught && item.metrics.some(meetingThreshold)),

@@ -9,9 +9,10 @@ if(target==='mac'&&(process.platform!=='darwin'||!['arm64','x64'].includes(proce
  throw Error('Run npm run package:mac on macOS with a native arm64 or x64 Node.js installation.');
 const mac=target==='mac';
 buildChannel(channel);
-const pkg=JSON.parse(fs.readFileSync('package.json','utf8')),version=pkg.version+(beta?'-beta.2':'');
+const pkg=JSON.parse(fs.readFileSync('package.json','utf8')),version=pkg.version+(beta?'-beta.3':'');
 if(pkg.version.includes('-'))throw Error('package.json must contain the stable base version');
 const config={directories:{output:mac?'release/'+version+'/macos':'release/'+version},artifactName:'LessonDesk-'+version+'-Setup.${ext}'};
+if(process.env.LESSON_DESK_ELECTRON_DIST) config.electronDist=process.env.LESSON_DESK_ELECTRON_DIST;
 if(beta)Object.assign(config,{
  appId:'top.rainhollow.lessondesk.beta',productName:'讲题工作台 Beta',
  extraMetadata:{name:'lesson-desk-beta',version,main:'dist-desktop-beta/main.cjs'},
