@@ -13,6 +13,8 @@ jobs:
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
+    env:
+      BETA_MACOS: ${{ contains(github.ref_name, '-beta.') && endsWith(github.ref_name, '-macos') }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +36,13 @@ jobs:
       - run: npm run check:public
       - run: npm test
       - name: Build test DMG
-        run: npm run package:mac
+        shell: bash
+        run: |
+          if [[ "$BETA_MACOS" == true ]]; then
+            npm run package:beta:mac
+          else
+            npm run package:mac
+          fi
       - name: Verify and test the app from the DMG
         shell: bash
         env:
@@ -42,6 +50,17 @@ jobs:
         run: |
           test "$(node -p process.arch)" = "$EXPECTED_ARCH"
           version="$(node -p 'require("./package.json").version')"
+          app_name="讲题工作台"
+          if [[ "$BETA_MACOS" == true ]]; then
+            shopt -s nullglob
+            beta_outputs=(release/"$version"-beta.*/macos)
+            if [[ "${#beta_outputs[@]}" != 1 || ! -d "${beta_outputs[0]}" ]]; then
+              echo "Expected one Beta output directory under release/$version-beta.*/macos, found ${#beta_outputs[@]}." >&2
+              exit 1
+            fi
+            version="$(basename "$(dirname "${beta_outputs[0]}")")"
+            app_name="讲题工作台 Beta"
+          fi
           dmg="LessonDesk-$version-macOS-$EXPECTED_ARCH.dmg"
           output="$PWD/release/$version/macos"
           hdiutil verify "$output/$dmg"
@@ -49,11 +68,14 @@ jobs:
           mkdir "$scratch/volume" "$scratch/Applications"
           hdiutil attach -readonly -nobrowse -mountpoint "$scratch/volume" "$output/$dmg"
           trap 'hdiutil detach "$scratch/volume"' EXIT
-          app="$scratch/Applications/讲题工作台.app"
-          ditto "$scratch/volume/讲题工作台.app" "$app"
+          app="$scratch/Applications/$app_name.app"
+          ditto "$scratch/volume/$app_name.app" "$app"
           codesign --verify --deep --strict "$app"
           executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
-          node scripts/packaged-desktop-smoke.mjs "$app/Contents/MacOS/$executable"
+          node scripts/packaged-desktop-smoke.mjs "$app/Contents/MacOS/$executable" "$version"
+          if [[ "$BETA_MACOS" == true ]]; then
+            node scripts/class-notebook-qa.mjs --packaged "$app/Contents/MacOS/$executable"
+          fi
           (cd "$output" && shasum -a 256 "$dmg" > SHA256SUMS.txt)
       - name: Upload preview package
         uses: actions/upload-artifact@v7
@@ -65,10 +87,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Upload smoke test evidence
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: LessonDesk-macOS-${{ matrix.arch }}-smoke
           path: |
             test-results/packaged-desktop/report.json
             test-results/packaged-desktop/*.png
-          if-no-files-found: error
+            test-results/class-notebook-ui-beta3/report.json
+            test-results/class-notebook-ui-beta3/**/*.png
+          if-no-files-found: warn

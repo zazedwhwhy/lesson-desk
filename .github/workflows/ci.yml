@@ -13,6 +13,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      BETA_MACOS: ${{ contains(github.ref_name, '-beta.') && endsWith(github.ref_name, '-macos') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,7 +36,29 @@ jobs:
         if: ${{ endsWith(github.ref_name, '-macos') }}
         shell: pwsh
         run: |
-          npm run package
+          $beta = $env:BETA_MACOS -eq 'true'
+          if ($beta) { npm run package:beta } else { npm run package }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = node -p "require('./package.json').version"
-          node scripts/packaged-desktop-smoke.mjs "release/$version/win-unpacked/讲题工作台.exe"
+          $appName = '讲题工作台'
+          if ($beta) {
+            $outputs = @(Get-ChildItem -Path release -Directory -Filter "${version}-beta.*")
+            if ($outputs.Count -ne 1) { throw 'Expected exactly one Beta release directory.' }
+            $version = $outputs[0].Name
+            $appName += ' Beta'
+          }
+          $executable = "release/$version/win-unpacked/$appName.exe"
+          node scripts/packaged-desktop-smoke.mjs $executable $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($beta) { node scripts/class-notebook-qa.mjs --packaged $executable }
+      - name: Upload Windows Beta test evidence
+        if: ${{ !cancelled() && env.BETA_MACOS == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: LessonDesk-Windows-x64-Beta
+          path: |
+            test-results/packaged-desktop/report.json
+            test-results/packaged-desktop/*.png
+            test-results/class-notebook-ui-beta3/report.json
+            test-results/class-notebook-ui-beta3/**/*.png
+          if-no-files-found: warn

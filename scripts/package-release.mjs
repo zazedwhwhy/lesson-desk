@@ -6,7 +6,7 @@ const channel=process.argv[2]||'stable',beta=channel==='beta';
 const target=process.argv[3]||'win';
 if(!['win','mac'].includes(target))throw Error('Package target must be win or mac');
 if(target==='mac'&&(process.platform!=='darwin'||!['arm64','x64'].includes(process.arch)))
- throw Error('Run npm run package:mac on macOS with a native arm64 or x64 Node.js installation.');
+ throw Error('Build the macOS package on macOS with a native arm64 or x64 Node.js installation.');
 const mac=target==='mac';
 buildChannel(channel);
 const pkg=JSON.parse(fs.readFileSync('package.json','utf8')),version=pkg.version+(beta?'-beta.3':'');

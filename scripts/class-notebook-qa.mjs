@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const results = path.join(root, 'test-results/class-notebook-ui-beta3');
 const [flag, executableArgument, ...extraArguments] = process.argv.slice(2);
 assert.ok(flag === undefined || (flag === '--packaged' && executableArgument && !extraArguments.length),
-  '运行方式：node scripts/class-notebook-qa.mjs [--packaged <win-unpacked 下的 Beta 程序路径>]');
+  '运行方式：node scripts/class-notebook-qa.mjs [--packaged <Beta 应用可执行文件路径>]');
 const packagedExecutable = executableArgument ? path.resolve(executableArgument) : undefined;
 const entry = path.join(root, 'dist-desktop-beta/main.cjs');
 const third = '高一（3）班';
@@ -732,7 +732,7 @@ async function runChecks(baseUrl) {
   await button(questionReader, '采用这份讲解').click();
   await contains(questionReader.getByRole('status'), '已采用第 1 版');
   await returnToList();
-  assert.equal(await tableRow(2).getAttribute('data-selected'), 'true');
+  await visible(tableRow(2).and(page.locator('[data-selected="true"]')), '应恢复第 2 题的选择');
   await onScreen(button(tableRow(2), '第 2 题'));
   assert.ok(Math.abs(await scrollPosition(list) - listScroll) < 4);
   await selectedLabel(filter, /待核对/u);
@@ -751,8 +751,9 @@ async function runChecks(baseUrl) {
   await contains(variant.getByRole('status'), '已采用第 1 版');
   await returnToList();
   assert.equal(await tableRow(2).count(), 0, '处理完的题应离开待核对筛选');
+  await visible(tableRow(3).and(page.locator('[data-selected="true"]')), '应将选择恢复到下一道待核对题');
   await onScreen(button(tableRow(3), '第 3 题'));
-  assert.equal(await tableRow(3).getAttribute('data-selected'), 'true');
+  await visible(button(tableRow(3), '第 3 题').and(page.locator(':focus')), '下一题的按钮应获得键盘焦点');
   await selectedLabel(filter, /待核对/u);
   await selectedLabel(sort, /错误率从高到低/u);
   await rightFromResult(3, '变式待核对');

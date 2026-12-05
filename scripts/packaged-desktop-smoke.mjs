@@ -4,9 +4,9 @@ import path from 'node:path';
 import { _electron as electron } from 'playwright';
 import { strFromU8, unzipSync } from 'fflate';
 
-const executablePath = process.argv[2];
-assert(executablePath, 'Pass the packaged Electron executable as the first argument.');
-const { version } = JSON.parse(await fs.readFile('package.json', 'utf8'));
+const [executablePath, expectedVersion] = process.argv.slice(2);
+assert(executablePath, 'Pass the packaged Electron executable as the first argument and, for Beta, the expected version as the second.');
+const version = expectedVersion ?? JSON.parse(await fs.readFile('package.json', 'utf8')).version;
 const output = path.resolve('test-results/packaged-desktop');
 await fs.mkdir(output, { recursive: true });
 const profile = await fs.mkdtemp(path.join(output, 'profile-'));

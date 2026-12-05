@@ -88,7 +88,8 @@ npm start
 | `npm run check:public` | Check tracked content for private data and credentials |
 | `npm run build` / `npm run package` | Build the app / package the Windows stable installer |
 | `npm run package:mac` | Package a DMG for the current Mac architecture |
-| `npm run build:beta` / `npm run package:beta` | Build / package Beta |
+| `npm run build:beta` | Build Beta |
+| `npm run package:beta` / `npm run package:beta:mac` | Package Beta for Windows / macOS |
 
 Installers are written to `release/`. Stable and Beta build outputs are separate. The app uses Electron, React and TypeScript.
 

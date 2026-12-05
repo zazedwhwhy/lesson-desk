@@ -88,7 +88,8 @@ npm start
 | `npm run check:public` | 检查已跟踪文件中的私人数据与凭据 |
 | `npm run build` / `npm run package` | 构建应用 / 打包 Windows 正式版 |
 | `npm run package:mac` | 生成当前 Mac 架构的 DMG |
-| `npm run build:beta` / `npm run package:beta` | 构建 / 打包测试版 |
+| `npm run build:beta` | 构建测试版 |
+| `npm run package:beta` / `npm run package:beta:mac` | 打包 Windows / macOS 测试版 |
 
 安装器输出到 `release/`，两版构建产物分别保存。应用使用 Electron、React 与 TypeScript。
 
