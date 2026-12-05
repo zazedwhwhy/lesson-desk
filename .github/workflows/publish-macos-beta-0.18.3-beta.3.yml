@@ -1,0 +1,62 @@
+name: Publish Lesson Desk macOS Beta 0.18.3-beta.3
+on:
+  push:
+    branches: [codex/publish-lesson-desk-0.18.3-beta.3-macos.1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Publish verified macOS prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = zazedwhwhy/lesson-desk
+          tag=v0.18.3-beta.3-macos.1
+          target=1384202151490d09dfa17f3cc5a23782285b9233
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists. Leaving it unchanged."
+            exit 0
+          fi
+          for run in 47544499979 47544499980; do
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha |
+              jq -e --arg target "$target" '.conclusion == "success" and .headSha == $target' >/dev/null
+          done
+          scratch="$(mktemp -d "$RUNNER_TEMP/lesson-desk-release.XXXXXX")"
+          cd "$scratch"
+          for arch in arm64 x64; do
+            gh run download 47544499980 --repo "$GITHUB_REPOSITORY" --name "LessonDesk-macOS-$arch" --dir "$arch"
+            (cd "$arch" && sha256sum -c SHA256SUMS.txt)
+            mv "$arch/LessonDesk-0.18.3-beta.3-macOS-$arch.dmg" .
+          done
+          printf "%s  %s\n" 6a40312258c2d87b777044d6474b599ca625239d334397dd861690d89a915df3 LessonDesk-0.18.3-beta.3-macOS-arm64.dmg b8a693720a1ee4fd9c73e4d8aab15f4922410442f699063aeb149ff5e25bdd70 LessonDesk-0.18.3-beta.3-macOS-x64.dmg | sha256sum -c
+          skill=lesson-desk-export-v0.5.2.zip
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 "https://github.com/zazedwhwhy/lesson-desk-skill/releases/download/v0.5.2/$skill" -o "$skill"
+          printf "%s  %s\n" 36921fb1310192954a9c2948ef86d61d0ca66fb803946b2917b416ddfefd3e8c "$skill" | sha256sum -c
+          sha256sum LessonDesk-0.18.3-beta.3-macOS-arm64.dmg LessonDesk-0.18.3-beta.3-macOS-x64.dmg "$skill" > SHA256SUMS.txt
+          cat > release-notes.md <<'NOTES'
+          讲题工作台 0.18.3-beta.3 的 macOS 测试版。与同版 Windows 使用相同的界面、字体和备课逻辑。可录入整卷班级成绩、筛选高错题、备课出变式、按教学顺序投屏，也可导出学生题单并按原编号回填复测成绩。
+          
+          ## 下载安装
+          
+          - Apple 芯片选择 `LessonDesk-0.18.3-beta.3-macOS-arm64.dmg`。
+          - Intel 芯片选择 `LessonDesk-0.18.3-beta.3-macOS-x64.dmg`。
+          - 下载后用 `SHA256SUMS.txt` 核对文件。打开 DMG，将「讲题工作台 Beta」拖到「应用程序」。
+          - Beta 可以与旧版同时安装。首次启动会复制已有课件，此后两版独立保存。安装包使用临时签名，尚未经过 Apple 公证。首次打开若被拦截，请先核对下载来源和 SHA-256，再参阅 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
+          
+          ## 讲题工作台 Skill
+          
+          `lesson-desk-export-v0.5.2.zip` 是同一份官方 Skill。用它生成的 `.lesson.zip` 可从「导入课件包」打开，无需为导入配置工作台 API。[Skill 发布页](https://github.com/zazedwhwhy/lesson-desk-skill/releases/tag/v0.5.2)
+          
+          ## 验证
+          
+          Apple 芯片、Intel Mac 和 Windows x64 均通过打包应用验收。错题本在 1366 × 768 和 1920 × 1080 下验证了班级成绩、备课、投屏、学生题单、复测与期末回看。桌面验收还覆盖 PDF 和 Word 导入、可编辑 PPT 导出、课件包导入导出与重启后保留记录。测试使用自编材料和模拟 AI。macOS 保留系统原生窗口控件。
+          
+          [macOS 验收记录](https://github.com/zazedwhwhy/lesson-desk/actions/runs/47544499980) · [Windows 对照验收](https://github.com/zazedwhwhy/lesson-desk/actions/runs/47544499979) · [同版 Windows 安装包](https://github.com/zazedwhwhy/lesson-desk/releases/tag/v0.18.3-beta.3)
+          NOTES
+          gh release create "$tag" LessonDesk-0.18.3-beta.3-macOS-arm64.dmg LessonDesk-0.18.3-beta.3-macOS-x64.dmg "$skill" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$target" --prerelease --title "讲题工作台 0.18.3-beta.3 · macOS 测试版" --notes-file release-notes.md
