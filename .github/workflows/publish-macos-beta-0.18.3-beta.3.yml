@@ -31,8 +31,9 @@ jobs:
           cd "$scratch"
           for arch in arm64 x64; do
             gh run download 47544499980 --repo "$GITHUB_REPOSITORY" --name "LessonDesk-macOS-$arch" --dir "$arch"
-            (cd "$arch" && sha256sum -c SHA256SUMS.txt)
-            mv "$arch/LessonDesk-0.18.3-beta.3-macOS-$arch.dmg" .
+            package_dir="$arch/0.18.3-beta.3/macos"
+            (cd "$package_dir" && sha256sum -c SHA256SUMS.txt)
+            mv "$package_dir/LessonDesk-0.18.3-beta.3-macOS-$arch.dmg" .
           done
           printf "%s  %s\n" 6a40312258c2d87b777044d6474b599ca625239d334397dd861690d89a915df3 LessonDesk-0.18.3-beta.3-macOS-arm64.dmg b8a693720a1ee4fd9c73e4d8aab15f4922410442f699063aeb149ff5e25bdd70 LessonDesk-0.18.3-beta.3-macOS-x64.dmg | sha256sum -c
           skill=lesson-desk-export-v0.5.2.zip
